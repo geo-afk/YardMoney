@@ -84,7 +84,7 @@ class EndToEndQualityTest {
         assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
         compose.onNodeWithContentDescription("Plan").performClick()
         compose.onNodeWithText("Recurring").performClick() // bills live on this Plan tab
-        compose.onNodeWithText("Add a one-off bill").performScrollTo().performClick()
+        compose.onNodeWithText("Add a bill or reservation").performScrollTo().performClick()
         awaitText("Save reservation")
         field("Name").performTextInput("E2E internet")
         field("Amount (J$)").performScrollTo().performTextInput("10")
