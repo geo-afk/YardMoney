@@ -54,7 +54,7 @@ class EndToEndQualityTest {
         field("Cash you have right now (J$)").performScrollTo().performTextReplacement("2500")
         closeSoftKeyboard()
         compose.onNodeWithText("Make my plan").performScrollTo().performClick()
-        awaitText("Hello, E2E household")
+        awaitText("Wah gwaan") // Home's greeting
         compose.waitUntil(10000) { !appModelBusy() }
         assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
         compose.onNodeWithText("Add expense").performScrollTo().performClick()
@@ -68,7 +68,7 @@ class EndToEndQualityTest {
         field("Amount (J$)").assertTextContains("12.34")
         field("Description").performScrollTo().assertTextContains("Bread 🍞 & milk")
         compose.onNodeWithText("Save expense").performClick()
-        awaitText("Hello, E2E household")
+        awaitText("Wah gwaan") // Home's greeting
         assertEquals(1, app.repository.dao.readTransactions().size)
         assertEquals(248766L, app.repository.dao.readAccounts().single().balanceMinor)
         compose.onNodeWithContentDescription("Activity").performClick()

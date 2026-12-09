@@ -3,6 +3,7 @@ package jm.yardmoney.ui
 import android.os.Build
 import android.view.WindowInsets
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -110,7 +111,13 @@ class QuickAddNavigationUiTest {
                             else -> {
                                 compose.onNodeWithText("Record money").assertIsDisplayed()
                                 compose.onNodeWithText(label).assertIsSelected()
-                                compose.onNodeWithText("Expense").assertIsNotSelected()
+                                // Home has an "Expense" action too; check the editor's type choice.
+                                compose
+                                    .onNode(
+                                        hasText("Expense") and
+                                            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+                                    )
+                                    .assertIsNotSelected()
                                 compose.onNodeWithContentDescription("Close editor").performClick()
                             }
                         }
