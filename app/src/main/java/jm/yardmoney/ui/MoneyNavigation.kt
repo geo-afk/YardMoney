@@ -175,13 +175,13 @@ internal fun MoneyNavigation(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
             NavigationWithoutTapEffects {
                 // Every destination always fits: equal columns that never scroll, so no tab can
-                // end up off screen. When the labels would not fit a column at the current text
-                // size, the bar shows icons only; each tab still announces its name.
+                // end up off screen. Labels grow with the text size only as far as a column
+                // allows (a 64dp column holds a label at 1x), so they stay whole and readable.
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val count = tabs.size.coerceAtLeast(1)
                     val itemWidth = maxWidth / count
-                    val labelled =
-                        itemWidth >= 64.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val labelScale = minOf(fontScale, (itemWidth / 64.dp).coerceAtLeast(1f)) / fontScale
                     Row(
                         Modifier.fillMaxWidth()
                             .padding(vertical = 4.dp)
@@ -202,7 +202,7 @@ internal fun MoneyNavigation(
                                     },
                                     Modifier.width(itemWidth).fillMaxHeight(),
                                     enabled = !quick || addEnabled,
-                                    showLabel = labelled,
+                                    labelScale = labelScale,
                                 )
                             }
                         }
@@ -227,7 +227,8 @@ private fun MoneyNavigationTab(
     click: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    showLabel: Boolean = true,
+    /** Shrinks the label below the user's text size when a column cannot hold it. */
+    labelScale: Float = 1f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -259,7 +260,7 @@ private fun MoneyNavigationTab(
     ) {
         if (destination == quickAddDestination)
             Box(
-                Modifier.size(if (showLabel) 56.dp else 48.dp)
+                Modifier.size(if (labelScale >= 1f) 56.dp else 48.dp)
                     .background(colors.primary, RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -277,13 +278,16 @@ private fun MoneyNavigationTab(
                 Modifier.size(24.dp).testTag("Navigation ${destination.label} icon"),
                 tint = contentColor,
             )
-        if (destination != quickAddDestination && showLabel)
+        if (destination != quickAddDestination)
             Text(
                 destination.label,
                 color = contentColor,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.let {
+                    it.copy(fontSize = it.fontSize * labelScale)
+                },
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
             )
     }
 }

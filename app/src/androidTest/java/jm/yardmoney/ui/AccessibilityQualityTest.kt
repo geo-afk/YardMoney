@@ -44,6 +44,9 @@ class AccessibilityQualityTest {
         compose.onNodeWithContentDescription("Activity").performKeyInput { pressKey(Key.Enter) }
         compose.onNodeWithContentDescription("Activity").assertIsSelected()
         compose.onNodeWithContentDescription("Activity").performKeyInput { pressKey(Key.Tab) }
+        // The default bar puts Quick Add between Activity and Plan.
+        compose.onNodeWithContentDescription("Quick Add").assertIsFocused()
+        compose.onNodeWithContentDescription("Quick Add").performKeyInput { pressKey(Key.Tab) }
         compose.onNodeWithContentDescription("Plan").assertIsFocused()
     }
 
