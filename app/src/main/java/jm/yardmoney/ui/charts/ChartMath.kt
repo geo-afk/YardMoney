@@ -12,6 +12,8 @@ internal object ChartMath {
     /** Rounds a positive maximum up to 1, 2 or 5 times a power of ten, for a readable scale. */
     fun niceMax(value: Long): Long {
         if (value <= 0) return 1
+        // Past this a "nice" step would overflow; money in the app never gets near it.
+        if (value > Long.MAX_VALUE / 10) return value
         var magnitude = 1L
         while (magnitude <= value / 10) magnitude *= 10
         for (step in longArrayOf(1, 2, 5, 10)) {
@@ -30,6 +32,7 @@ internal object ChartMath {
      * after [end]. A meter's pace tick sits here.
      */
     fun paceFraction(start: LocalDate, end: LocalDate, today: LocalDate): Float {
+        if (today.isBefore(start)) return 0f
         if (!end.isAfter(start)) return 1f
         val total = ChronoUnit.DAYS.between(start, end) + 1
         val elapsed = (ChronoUnit.DAYS.between(start, today) + 1).coerceIn(0, total)
@@ -40,8 +43,12 @@ internal object ChartMath {
     fun meter(total: Long, spent: Long, committed: Long): MeterParts {
         val used = spent.coerceAtLeast(0)
         val held = committed.coerceAtLeast(0)
-        if (total <= 0)
-            return MeterParts(if (used > 0) 1f else 0f, 0f, used, -used)
+        if (total <= 0) {
+            // With no budget, everything spent or committed is over; show it as a full bar.
+            val spentFraction = if (used > 0) 1f else 0f
+            val committedFraction = if (used == 0L && held > 0) 1f else 0f
+            return MeterParts(spentFraction, committedFraction, used + held, -(used + held))
+        }
         val spentFraction = fraction(used, total)
         val committedFraction = fraction(held, total).coerceAtMost(1f - spentFraction)
         val left = total - used - held
@@ -53,11 +60,17 @@ internal object ChartMath {
      * readable and no colour has to be invented for a long tail. Zero and negative rows drop out.
      */
     fun ranked(values: List<Pair<String, Long>>, top: Int = 5): List<Pair<String, Long>> {
+        val keep = top.coerceAtLeast(1)
         val positive = values.filter { it.second > 0 }.sortedByDescending { it.second }
-        if (positive.size <= top) return positive
-        val rest = Money.sum(positive.drop(top).map { it.second })
-        return positive.take(top) + (OTHER to rest)
+        if (positive.size <= keep) return positive
+        val kept = positive.take(keep)
+        val rest = Money.sum(positive.drop(keep).map { it.second })
+        return kept + (foldLabel(kept.map { it.first }) to rest)
     }
+
+    /** "Other", unless a real row already has that name. */
+    fun foldLabel(kept: List<String>): String =
+        if (kept.any { it.equals(OTHER, ignoreCase = true) }) "Everything else" else OTHER
 
     /**
      * Time bins from [start] to [end]: one per day up to 31 days, one per week up to 26 weeks

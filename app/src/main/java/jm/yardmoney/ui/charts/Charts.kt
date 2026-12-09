@@ -2,6 +2,7 @@ package jm.yardmoney.ui.charts
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -45,9 +46,10 @@ private const val LargeText = 1.4f
 /** Grows from 0 to 1 once when first shown; instant when motion is off. */
 @Composable
 private fun rememberGrowth(key: Any?): Float {
-    val spec = LocalMotion.current.floatSpec()
+    val motion = LocalMotion.current
     val progress = remember(key) { Animatable(0f) }
-    LaunchedEffect(key) { progress.animateTo(1f, spec) }
+    // Keyed on the motion setting too, so switching motion off mid-animation snaps to the end.
+    LaunchedEffect(key, motion) { progress.animateTo(1f, motion.floatSpec()) }
     return progress.value
 }
 
@@ -104,10 +106,10 @@ internal fun MeterBar(
     val grow = rememberGrowth(Triple(totalMinor, spentMinor, committedMinor))
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val tick = MaterialTheme.colorScheme.onSurface
-    val over = parts.overMinor > 0 || (totalMinor <= 0 && spentMinor > 0)
+    val over = parts.overMinor > 0
     val status =
         when {
-            totalMinor <= 0 && spentMinor > 0 -> "${Money.format(spentMinor)} with no budget"
+            totalMinor <= 0 && over -> "${Money.format(parts.overMinor)} with no budget"
             over -> "${Money.format(parts.overMinor)} over"
             else -> "${Money.format(parts.leftMinor)} left"
         }
@@ -119,6 +121,7 @@ internal fun MeterBar(
                     if (committedMinor > 0) append(", committed ${Money.format(committedMinor)}")
                     append(" of ${Money.format(totalMinor)}. $status.")
                     if (pace != null) append(" ${(pace * 100).toInt()} percent of the period has passed.")
+                    if (detail != null) append(" $detail")
                 }
         },
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -183,7 +186,17 @@ internal fun PeriodBars(
     val reference = MaterialTheme.colorScheme.onSurfaceVariant
     val grid = MaterialTheme.colorScheme.outlineVariant
     val latestSelect by rememberUpdatedState(select)
-    val latestSelected by rememberUpdatedState(selected)
+    // The selection a gesture last asked for, so quick repeat taps toggle correctly even before
+    // the caller's new state comes back.
+    val pendingState = remember { mutableStateOf(selected) }
+    var pending by pendingState
+    // Each new selection from the caller wins over what a gesture asked for earlier.
+    SideEffect { pendingState.value = selected }
+    fun choose(index: Int?) {
+        if (index == pending) return
+        pending = index
+        latestSelect?.invoke(index)
+    }
     fun label(bin: PeriodBin) =
         if (bin.start == bin.end) designDate(bin.start)
         else "${designDate(bin.start)} to ${designDate(bin.end)}"
@@ -206,8 +219,15 @@ internal fun PeriodBars(
                     detectTapGestures { offset ->
                         val index =
                             (offset.x / size.width * bins.size).toInt().coerceIn(0, bins.size - 1)
-                        latestSelect?.invoke(if (index == latestSelected) null else index)
+                        choose(if (index == pending) null else index)
                     }
+                }
+                .pointerInput(bins.size) {
+                    fun at(x: Float) = (x / size.width * bins.size).toInt().coerceIn(0, bins.size - 1)
+                    detectHorizontalDragGestures(
+                        onDragStart = { choose(at(it.x)) },
+                        onHorizontalDrag = { change, _ -> choose(at(change.position.x)) },
+                    )
                 }
                 .clearAndSetSemantics {
                     contentDescription =
@@ -221,7 +241,15 @@ internal fun PeriodBars(
                                     select(i)
                                     true
                                 }
-                            }
+                            } +
+                                listOfNotNull(
+                                    selected?.let {
+                                        CustomAccessibilityAction("Clear selection") {
+                                            select(null)
+                                            true
+                                        }
+                                    }
+                                )
                 }
         ) {
             val slot = size.width / bins.size
@@ -281,14 +309,18 @@ internal fun RankedBars(
         ChartNote(empty, modifier)
         return
     }
-    val rows = if (all) sorted else ChartMath.ranked(sorted, top)
+    val keep = top.coerceAtLeast(1)
+    val folded = !all && sorted.size > keep
+    val rows = if (all) sorted else ChartMath.ranked(sorted, keep)
     val total = Money.sum(sorted.map { it.second })
-    val max = sorted.first().second
+    // Scale against the longest row shown, which can be the folded tail.
+    val max = rows.maxOf { it.second }
     val grow = rememberGrowth(sorted)
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val stacked = LocalDensity.current.fontScale > LargeText
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        rows.forEach { (name, amount) ->
+        rows.forEachIndexed { index, (name, amount) ->
+            val isFold = folded && index == rows.lastIndex
             val share = (ChartMath.fraction(amount, total) * 100).toInt()
             Column(
                 Modifier.clearAndSetSemantics {
@@ -315,15 +347,15 @@ internal fun RankedBars(
                 Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)) {
                     drawRect(track)
                     drawRect(
-                        if (name == ChartMath.OTHER) color.copy(alpha = .5f) else color,
+                        if (isFold) color.copy(alpha = .5f) else color,
                         size = Size(size.width * ChartMath.fraction(amount, max) * grow, size.height),
                     )
                 }
             }
         }
-        if (sorted.size > top)
+        if (sorted.size > keep)
             TextButton(onClick = { all = !all }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (all) "Show top $top" else "Show all ${sorted.size}")
+                Text(if (all) "Show top $keep" else "Show all ${sorted.size}")
             }
     }
 }
@@ -339,7 +371,18 @@ internal fun StatTile(
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
     Column(
-        modifier.semantics(mergeDescendants = true) {},
+        modifier.semantics(mergeDescendants = true) {
+            if (trend.size >= 2) {
+                val change = trend.last() - trend.first()
+                stateDescription =
+                    "Trend over ${trend.size} points: " +
+                        when {
+                            change > 0 -> "up ${Money.format(change)}"
+                            change < 0 -> "down ${Money.format(-change)}"
+                            else -> "flat"
+                        }
+            }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
@@ -367,11 +410,17 @@ internal fun StatTile(
 private fun Sparkline(values: List<Long>, color: Color, modifier: Modifier) {
     val high = values.max()
     val low = values.min()
-    val span = (high - low).coerceAtLeast(1).toFloat()
+    val span = (high - low).toFloat()
     Canvas(modifier.clearAndSetSemantics {}) {
         val step = size.width / (values.size - 1)
+        val inset = 3.dp.toPx()
+        val usable = size.height - 2 * inset
+        // A flat series sits in the middle rather than on the clipped bottom edge.
         val points =
-            values.mapIndexed { i, v -> Offset(step * i, size.height * (1f - (v - low) / span)) }
+            values.mapIndexed { i, v ->
+                val y = if (span == 0f) size.height / 2 else inset + usable * (1f - (v - low) / span)
+                Offset(step * i, y)
+            }
         points.zipWithNext().forEach { (a, b) -> drawLine(color, a, b, 2.dp.toPx()) }
         drawCircle(color, 3.dp.toPx(), points.last())
     }
@@ -408,7 +457,7 @@ internal fun SegmentedBar(segments: List<Segment>, modifier: Modifier = Modifier
                 drawRect(gap, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
             }
         }
-        segments.forEach {
+        parts.forEach {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(10.dp)) { drawCircle(it.color) }
                 Spacer(Modifier.width(8.dp))
