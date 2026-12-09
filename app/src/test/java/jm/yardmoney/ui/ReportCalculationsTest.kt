@@ -102,7 +102,8 @@ class ReportCalculationsTest {
         )
     }
 
-    // ---- oracle: the original FinancialCharts arithmetic, verbatim --------------------------
+    // ---- oracle: the original FinancialCharts arithmetic, verbatim except that the top-eight
+    // cut is gone: Insights now folds the tail into "Other" itself, so it needs every row. -----
     private fun legacySummary(data: FinanceSnapshot, today: LocalDate): FinancialSummary {
         val p = data.ledger.profile!!
         val transactions =
@@ -123,7 +124,6 @@ class ReportCalculationsTest {
                 .groupBy { it.category }
                 .map { (label, rows) -> label to Money.sum(rows.map { it.amountMinor }) }
                 .sortedByDescending { it.second }
-                .take(8)
         val merchants =
             transactions
                 .filter { it.kind in listOf("EXPENSE", "REFUND") }
@@ -140,7 +140,6 @@ class ReportCalculationsTest {
                         )
                 }
                 .sortedByDescending { it.second }
-                .take(8)
         val month = YearMonth.from(today)
         val months =
             (5 downTo 0).map { ago ->
@@ -229,5 +228,21 @@ class ReportCalculationsTest {
         assertEquals(6, summary.months.size)
         assertEquals("2026-10", summary.months.last().first)
         assertEquals(true, summary.categories.isEmpty() && summary.merchants.isEmpty())
+    }
+
+    @Test
+    fun periodInsightsAgreeWithTheSummary() {
+        for (seed in 1L..100L) {
+            val data = ledger(seed)
+            val summary = financialSummary(data, today)!!
+            val period = periodInsights(data, today)!!
+            // Same months, same totals, now as bars with their record counts.
+            assertEquals("seed $seed", summary.months.map { it.second }, period.months.map { it.amount })
+            assertEquals("seed $seed", summary.months.map { it.first }, period.months.map { it.start.toString().take(7) })
+            assertEquals("seed $seed", today, period.months.last().end)
+            assertEquals("seed $seed", 3, period.groups.size)
+        }
+        val empty = ledger(1).let { it.copy(ledger = it.ledger.copy(profile = null)) }
+        assertEquals(null, periodInsights(empty, today))
     }
 }

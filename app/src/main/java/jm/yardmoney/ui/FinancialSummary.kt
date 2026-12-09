@@ -5,6 +5,7 @@ import java.time.YearMonth
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.FinanceSnapshot
 import jm.yardmoney.data.MoneyTransaction
+import jm.yardmoney.ui.charts.PeriodBin
 
 /** Spending is positive for purchases and negative for refunds; other kinds do not count. */
 private fun MoneyTransaction.spendMinor(): Long? =
@@ -34,7 +35,6 @@ internal fun financialSummary(data: FinanceSnapshot, today: LocalDate): Financia
             .groupBy { it.category }
             .map { (label, rows) -> label to Money.sum(rows.map { it.amountMinor }) }
             .sortedByDescending { it.second }
-            .take(8)
 
     // Refunds retain their original merchant grouping rather than an arbitrary refund description.
     val byId = data.ledger.transactions.associateBy { it.id }
@@ -50,7 +50,6 @@ internal fun financialSummary(data: FinanceSnapshot, today: LocalDate): Financia
                     Money.sum(rows.mapNotNull { it.spendMinor() })
             }
             .sortedByDescending { it.second }
-            .take(8)
 
     val spendByDate =
         data.ledger.transactions.mapNotNull { t -> t.spendMinor()?.let { t.date to it } }
@@ -66,4 +65,61 @@ internal fun financialSummary(data: FinanceSnapshot, today: LocalDate): Financia
                 )
         }
     return FinancialSummary(income, spending, categories, merchants, months)
+}
+
+/** What the Insights page compares this pay period against, and how it splits by group. */
+internal data class PeriodInsights(
+    /** Days of this pay period so far, today included. */
+    val days: Long,
+    /** Needs, Wants and Savings spending this period, in that order. */
+    val groups: List<Long>,
+    /** Spending less refunds over the same number of days just before this period. */
+    val previousSpending: Long,
+    /** Whether anything was recorded in that earlier window, so a comparison means something. */
+    val hasPrevious: Boolean,
+    /** The last six calendar months of spending, oldest first; the last is this month so far. */
+    val months: List<PeriodBin>,
+)
+
+/** Period comparison, group split and monthly bars for Insights; null before setup. */
+internal fun periodInsights(data: FinanceSnapshot, today: LocalDate): PeriodInsights? {
+    val profile = data.ledger.profile ?: return null
+    val start = LocalDate.parse(profile.periodStart)
+    val days = maxOf(1L, java.time.temporal.ChronoUnit.DAYS.between(start, today) + 1)
+    val current =
+        data.ledger.transactions
+            .filter { it.date >= start.toString() && it.date <= today.toString() }
+            .map { it.id }
+            .toSet()
+    val groups =
+        listOf("NEEDS", "WANTS", "SAVINGS").map { bucket ->
+            Money.sum(
+                data.splits
+                    .filter { it.transactionId in current && it.bucket == bucket }
+                    .map { it.amountMinor }
+            )
+        }
+    val previousFrom = start.minusDays(days).toString()
+    val previousTo = start.minusDays(1).toString()
+    val earlier =
+        data.ledger.transactions.filter {
+            it.date >= previousFrom && it.date <= previousTo && it.spendMinor() != null
+        }
+    val spend = data.ledger.transactions.mapNotNull { t -> t.spendMinor()?.let { t.date to it } }
+    val month = YearMonth.from(today)
+    val months =
+        (5 downTo 0).map { ago ->
+            val m = month.minusMonths(ago.toLong())
+            val from = m.atDay(1)
+            val to = minOf(m.atEndOfMonth(), today)
+            val rows = spend.filter { (date, _) -> date >= from.toString() && date <= to.toString() }
+            PeriodBin(from, to, Money.sum(rows.map { it.second }), rows.size)
+        }
+    return PeriodInsights(
+        days,
+        groups,
+        Money.sum(earlier.mapNotNull { it.spendMinor() }),
+        earlier.isNotEmpty(),
+        months,
+    )
 }

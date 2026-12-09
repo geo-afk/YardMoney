@@ -27,6 +27,9 @@ internal object ChartMath {
     fun fraction(part: Long, whole: Long): Float =
         if (whole <= 0 || part <= 0) 0f else (part.toDouble() / whole).toFloat().coerceIn(0f, 1f)
 
+    /** [fraction] as a whole-number percentage, such as "42%". */
+    fun percent(part: Long, whole: Long): String = "${Math.round(fraction(part, whole) * 100)}%"
+
     /**
      * How far through a period [today] is, counting today as elapsed: 0 before [start], 1 on or
      * after [end]. A meter's pace tick sits here.
