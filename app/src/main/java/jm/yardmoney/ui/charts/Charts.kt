@@ -126,6 +126,24 @@ internal fun MeterBar(
         },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // At large text sizes the amount moves under the name, so the name is never cut off.
+        val stacked = LocalDensity.current.fontScale > 1.3f
+        val statusText: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (over)
+                    Icon(
+                        Icons.Default.Warning,
+                        null,
+                        Modifier.size(16.dp).padding(end = 2.dp),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                Text(
+                    status,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(10.dp)) { drawCircle(color) }
             Spacer(Modifier.width(8.dp))
@@ -133,22 +151,12 @@ internal fun MeterBar(
                 label,
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
+                maxLines = if (stacked) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (over)
-                Icon(
-                    Icons.Default.Warning,
-                    null,
-                    Modifier.size(16.dp).padding(end = 2.dp),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            Text(
-                status,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
+            if (!stacked) statusText()
         }
+        if (stacked) statusText()
         Canvas(Modifier.fillMaxWidth().height(Mark).clip(CircleShape).testTag("Meter $label")) {
             drawRect(track)
             val spentWidth = size.width * parts.spentFraction * grow
