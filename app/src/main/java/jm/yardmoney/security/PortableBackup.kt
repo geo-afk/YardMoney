@@ -5,7 +5,6 @@ import androidx.room.withTransaction
 import java.time.LocalDate
 import jm.yardmoney.YardMoneyApplication
 import jm.yardmoney.core.*
-import jm.yardmoney.data.FinanceRepository
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,6 +20,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
             "splits",
             "goals",
             "bill_templates",
+            "recurring_groups",
             "commitments",
             "settlements",
             "goal_contributions",
@@ -48,7 +48,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         require(password.size >= 12) { "Use a backup password of at least 12 characters." }
         val root =
             app.database.withTransaction {
-                val json = JSONObject().put("version", 5)
+                val json = JSONObject().put("version", 7)
                 val images = JSONObject()
                 var used = 0L
                 tables.forEach { table ->
@@ -66,8 +66,12 @@ class PortableBackup(private val app: YardMoneyApplication) {
                                             Cursor.FIELD_TYPE_STRING -> cursor.getString(i)
                                             else -> error("Unsupported backup column")
                                         }
-                                    // Photos never enter new backups. Reviewed text/items power previews.
-                                    row.put(name, if (name == "imageRef") JSONObject.NULL else value)
+                                    // Photos never enter new backups. Reviewed text/items power
+                                    // previews.
+                                    row.put(
+                                        name,
+                                        if (name == "imageRef") JSONObject.NULL else value,
+                                    )
                                 }
                                 used += row.toString().toByteArray(Charsets.UTF_8).size + 2
                                 require(used <= 45_000_000) {
@@ -115,16 +119,24 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 clear.fill(0)
             }
         val version = root.getInt("version")
-        require(version in 1..5) { "Unsupported backup version." }
-        val expectedTables = tables.filterNot { (version < 4 && it == "category_rules") ||
-            (version < 5 && it in listOf("import_batches", "import_records", "import_mappings")) }
+        require(version in 1..7) { "Unsupported backup version." }
+        val expectedTables = tables.filterNot {
+            (version < 7 && it == "recurring_groups") ||
+            (version < 4 && it == "category_rules") ||
+                (version < 5 && it in listOf("import_batches", "import_records", "import_mappings"))
+        }
         require(
-            root.keys().asSequence().toSet() == (expectedTables + listOf("version", "images")).toSet()
+            root.keys().asSequence().toSet() ==
+                (expectedTables + listOf("version", "images")).toSet()
         ) {
             "Unexpected backup content."
         }
+        if (version < 7) root.put("recurring_groups", JSONArray())
         if (version < 4) root.put("category_rules", JSONArray())
-        if (version < 5) listOf("import_batches", "import_records", "import_mappings").forEach { root.put(it, JSONArray()) }
+        if (version < 5)
+            listOf("import_batches", "import_records", "import_mappings").forEach {
+                root.put(it, JSONArray())
+            }
         val images = root.getJSONObject("images")
         try {
             images.keys().forEach { ref ->
@@ -164,6 +176,20 @@ class PortableBackup(private val app: YardMoneyApplication) {
                                 row.put("note", "")
                             }
                         }
+                        if (
+                            root.getInt("version") < 6 &&
+                                table in listOf("commitments", "bill_templates")
+                        )
+                            row.put("dueTime", JSONObject.NULL)
+                        if (version < 7 && table == "profile") {
+                            row.put("grossMinor", JSONObject.NULL).put("actualNetMinor", JSONObject.NULL)
+                                .put("incomeFrequency", "MONTHLY").put("spendingPeriod", "MONTHLY")
+                        }
+                        if (version < 7 && table == "bill_templates") {
+                            row.put("bucket", if(row.getString("kind") == "SAVINGS") "SAVINGS" else "NEEDS")
+                                .put("category", "Other").put("groupName", "Other").put("notes", "")
+                                .put("customDays", 1).put("deleted", 0)
+                        }
                         require(row.keys().asSequence().toSet() == shape.keys) {
                             "Invalid $table columns."
                         }
@@ -181,7 +207,9 @@ class PortableBackup(private val app: YardMoneyApplication) {
                                         val value = row.get(name)
                                         require(value is String && value.length <= 300_000)
                                         if (name == "imageRef") {
-                                            require(images.has(value)) { "Missing legacy receipt image." }
+                                            require(images.has(value)) {
+                                                "Missing legacy receipt image."
+                                            }
                                             null
                                         } else value
                                     }
@@ -198,28 +226,43 @@ class PortableBackup(private val app: YardMoneyApplication) {
                         fun text(name: String) = c.getString(c.getColumnIndexOrThrow(name))
                         val accountIndex = c.getColumnIndexOrThrow("accountId")
                         CategoryRuleMatcher.validate(
-                            CategorySuggestion(text("id"), text("pattern"), text("matchType"),
-                                text("category"), text("bucket"), if (c.isNull(accountIndex)) null else c.getString(accountIndex),
-                                c.getLong(c.getColumnIndexOrThrow("createdAt"))))
+                            CategorySuggestion(
+                                text("id"),
+                                text("pattern"),
+                                text("matchType"),
+                                text("category"),
+                                text("bucket"),
+                                if (c.isNull(accountIndex)) null else c.getString(accountIndex),
+                                c.getLong(c.getColumnIndexOrThrow("createdAt")),
+                            )
+                        )
                     }
                 }
-                listOf("commitments", "bill_templates", "category_limits", "category_rules").forEach { table ->
-                    sql.query(
-                            "SELECT id FROM $table WHERE accountId IS NOT NULL AND accountId NOT IN (SELECT id FROM accounts)"
-                        )
-                        .use {
-                            require(!it.moveToFirst()) { "Invalid plan account." }
-                        }
-                }
-                sql.query("SELECT id FROM import_batches WHERE rowCount<0 OR rowCount>20000 OR createdAt<0 OR length(id)<>64").use {
-                    require(!it.moveToFirst()) { "Invalid import batch." }
-                }
-                sql.query("SELECT accountId FROM import_mappings WHERE dateColumn<0 OR descriptionColumn<0 OR dateColumn>127 OR descriptionColumn>127 OR amountColumn>127 OR debitColumn>127 OR creditColumn>127 OR balanceColumn>127 OR amountColumn< -1 OR debitColumn< -1 OR creditColumn< -1 OR balanceColumn< -1 OR header NOT IN (0,1) OR dateFormat NOT IN ('dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd')").use {
-                    require(!it.moveToFirst()) { "Invalid statement column mapping." }
-                }
-                sql.query("SELECT transactionId FROM import_records WHERE length(rowHash)<>64").use {
-                    require(!it.moveToFirst()) { "Invalid import row." }
-                }
+                listOf("commitments", "bill_templates", "category_limits", "category_rules")
+                    .forEach { table ->
+                        sql.query(
+                                "SELECT id FROM $table WHERE accountId IS NOT NULL AND accountId NOT IN (SELECT id FROM accounts)"
+                            )
+                            .use {
+                                require(!it.moveToFirst()) { "Invalid plan account." }
+                            }
+                    }
+                sql.query(
+                        "SELECT id FROM import_batches WHERE rowCount<0 OR rowCount>20000 OR createdAt<0 OR length(id)<>64"
+                    )
+                    .use {
+                        require(!it.moveToFirst()) { "Invalid import batch." }
+                    }
+                sql.query(
+                        "SELECT accountId FROM import_mappings WHERE dateColumn<0 OR descriptionColumn<0 OR dateColumn>127 OR descriptionColumn>127 OR amountColumn>127 OR debitColumn>127 OR creditColumn>127 OR balanceColumn>127 OR amountColumn< -1 OR debitColumn< -1 OR creditColumn< -1 OR balanceColumn< -1 OR header NOT IN (0,1) OR dateFormat NOT IN ('dd/MM/yyyy','MM/dd/yyyy','yyyy-MM-dd')"
+                    )
+                    .use {
+                        require(!it.moveToFirst()) { "Invalid statement column mapping." }
+                    }
+                sql.query("SELECT transactionId FROM import_records WHERE length(rowHash)<>64")
+                    .use {
+                        require(!it.moveToFirst()) { "Invalid import row." }
+                    }
                 sql.query("PRAGMA foreign_key_check").use {
                     require(!it.moveToFirst()) { "Backup relationships are invalid." }
                 }
@@ -286,6 +329,13 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 )
                 val profile = app.repository.dao.getProfile() ?: error("Backup has no profile.")
                 BudgetSplit(profile.needsBp, profile.wantsBp, profile.savingsBp)
+                require(profile.grossMinor == null || profile.grossMinor in 0..Money.MAX_MINOR)
+                require(profile.actualNetMinor == null || profile.actualNetMinor in 0..Money.MAX_MINOR)
+                require(profile.incomeFrequency in setOf("YEARLY", "MONTHLY", "FORTNIGHTLY", "WEEKLY", "DAILY"))
+                require(profile.spendingPeriod in setOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY"))
+                sql.query("SELECT bucket,customDays,deleted FROM bill_templates").use { c ->
+                    while(c.moveToNext()) require(c.getString(0) in setOf("NEEDS", "WANTS", "SAVINGS") && c.getInt(1) in 1..3650 && c.getInt(2) in 0..1)
+                }
                 PayFrequency.valueOf(profile.frequency)
                 LocalDate.parse(profile.periodStart)
                 LocalDate.parse(profile.nextPayday)
@@ -328,6 +378,11 @@ class PortableBackup(private val app: YardMoneyApplication) {
                             require(c.getString(2).length in 1..120 && c.getString(3).length <= 500)
                         }
                     }
+                listOf("commitments", "bill_templates").forEach { table ->
+                    sql.query("SELECT dueTime FROM $table WHERE dueTime IS NOT NULL").use { c ->
+                        while (c.moveToNext()) java.time.LocalTime.parse(c.getString(0))
+                    }
+                }
                 sql.query("SELECT createdDate FROM shopping_lists WHERE createdDate IS NOT NULL")
                     .use { c ->
                         while (c.moveToNext()) LocalDate.parse(c.getString(0))
@@ -339,7 +394,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
                         while (c.moveToNext()) {
                             LocalDate.parse(c.getString(0))
                             require(
-                                c.getString(1) in setOf("WEEKLY", "FORTNIGHTLY", "MONTHLY") &&
+                                (c.getString(1) in RecurringSchedule.frequencies || c.getString(1) == "CUSTOM") &&
                                     c.getInt(2) in 1..31 &&
                                     c.getLong(3) in 1..Money.MAX_MINOR &&
                                     c.getInt(4) in 0..1

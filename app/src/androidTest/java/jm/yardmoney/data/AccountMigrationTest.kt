@@ -63,7 +63,13 @@ class AccountMigrationTest {
         }
         val db =
             Room.databaseBuilder(context, YardDatabase::class.java, name)
-                .addMigrations(YardDatabase.MIGRATION_1_2, YardDatabase.MIGRATION_2_3, YardDatabase.MIGRATION_3_4, YardDatabase.MIGRATION_4_5)
+                .addMigrations(
+                    YardDatabase.MIGRATION_1_2,
+                    YardDatabase.MIGRATION_2_3,
+                    YardDatabase.MIGRATION_3_4,
+                    YardDatabase.MIGRATION_4_5,
+                    YardDatabase.MIGRATION_5_6,
+                )
                 .build()
         try {
             val repo = FinanceRepository(db)

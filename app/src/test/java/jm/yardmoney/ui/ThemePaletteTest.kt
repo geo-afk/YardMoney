@@ -8,7 +8,7 @@ import org.junit.Test
 class ThemePaletteTest {
     @Test
     fun chartMarksRemainDistinctAndVisibleAcrossThemes() {
-        for (mode in listOf("Light", "Dark", "AMOLED")) {
+        for (mode in listOf("Light", "Dark", "AMOLED") + themePresets.keys) {
             val scheme = customColors(Appearance(mode), mode != "Light")
             val colors = chartColors(scheme)
             assertEquals(3, colors.distinct().size)
@@ -30,7 +30,7 @@ class ThemePaletteTest {
 
     @Test
     fun allStaticThemesHaveReadablePairedRoles() {
-        for (mode in listOf("Light", "Dark", "AMOLED")) for (accent in
+        for (mode in listOf("Light", "Dark", "AMOLED") + themePresets.keys) for (accent in
             listOf(
                 0xFF145D4D.toInt(),
                 0xFF2357B5.toInt(),

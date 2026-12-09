@@ -13,37 +13,6 @@ import jm.yardmoney.data.*
 
 @Composable
 internal fun ReportsPanel(model: AppModel, data: FinanceSnapshot) {
-    var query by remember { mutableStateOf("") }
-    Text("Search your records", style = MaterialTheme.typography.titleLarge)
-    Field("Merchant, category, product or description", query) { query = it }
-    if (query.isNotBlank()) {
-        data.ledger.transactions
-            .filter { "${it.description} ${it.category} ${it.date}".contains(query, true) }
-            .take(30)
-            .forEach {
-                Record(
-                    it.description.ifBlank { it.category },
-                    "${it.date} · ${it.kind.lowercase()}",
-                    Money.format(it.amountMinor),
-                )
-            }
-        data.receipt.receipts
-            .filter { "${it.merchant} ${it.branch} ${it.rawText}".contains(query, true) }
-            .take(20)
-            .forEach {
-                Record(it.merchant, "${it.branch} · ${it.date}", Money.format(it.totalMinor))
-            }
-        data.receipt.prices
-            .filter { "${it.name} ${it.merchant} ${it.branch}".contains(query, true) }
-            .take(20)
-            .forEach {
-                Record(
-                    it.name,
-                    "${it.merchant} · ${it.branch} · ${it.date}",
-                    Money.format(it.packPriceMinor),
-                )
-            }
-    }
     FinancialCharts(data, model.repo.today)
     Text("Spending this period", style = MaterialTheme.typography.titleLarge)
     val start = LocalDate.parse(data.ledger.profile!!.periodStart)
@@ -71,10 +40,7 @@ internal fun ReportsPanel(model: AppModel, data: FinanceSnapshot) {
             )
         }
     }
-    Text(
-        "Expenses less refunds. Savings transfers stay outside spending totals.",
-        style = MaterialTheme.typography.bodySmall,
-    )
+    InfoNote("Expenses less refunds. Savings transfers stay outside spending totals.")
     val spent = Money.sum(totals)
     AmountRow("Daily spending over $days days", spent / days)
     val previousStart = start.minusDays(days)
@@ -97,8 +63,7 @@ internal fun ReportsPanel(model: AppModel, data: FinanceSnapshot) {
             else
                 "Spending is ${Money.format(previous-spent)} lower than the previous equal-length window."
         )
-    Text(
-        "This compares recorded transactions only. Missing older records can make the comparison incomplete.",
-        style = MaterialTheme.typography.bodySmall,
+    InfoNote(
+        "This compares recorded transactions only. Missing older records can make the comparison incomplete."
     )
 }

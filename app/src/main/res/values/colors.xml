@@ -1,4 +1,4 @@
 <resources>
-    <!-- Launcher icon background; matches the Palm accent. -->
-    <color name="ic_launcher_background">#145D4D</color>
+    <!-- Adaptive icons require a background layer; leave it transparent. -->
+    <color name="ic_launcher_background">#00000000</color>
 </resources>

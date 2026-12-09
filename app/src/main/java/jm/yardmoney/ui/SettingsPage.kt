@@ -32,12 +32,12 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     Page {
-        Text("Make it yours", style = MaterialTheme.typography.headlineLarge)
-        Text(
-            "Your look, your money, your preferences.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SectionHeading("Settings")
+        data.ledger.profile?.let { profile ->
+            DropdownField("Spending period", profile.spendingPeriod, linkedMapOf("DAILY" to "Daily", "WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "YEARLY" to "Yearly")) { period ->
+                model.act { model.repo.setSpendingPeriod(period) }
+            }
+        }
         fun toggle(title: String) {
             expanded = if (expanded == title) null else title
         }
@@ -101,21 +101,31 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                 Text("Add account")
             }
         }
-        SettingsGroup("Category rules", "Merchant shortcuts for faster recording", Icons.Default.Category,
-            expanded == "Category rules", { toggle("Category rules") }) {
-            Text("Your choices are saved only on this device and included in encrypted backups.")
-            FilledTonalButton(onClick = { open("categoryRules") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        SettingsGroup(
+            "Category rules",
+            "Merchant shortcuts for faster recording",
+            Icons.Default.Category,
+            expanded == "Category rules",
+            { toggle("Category rules") },
+        ) {
+            InfoNote(
+                "Your choices are saved only on this device and included in encrypted backups."
+            )
+            FilledTonalButton(
+                onClick = { open("categoryRules") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
                 Text("Manage category rules")
             }
         }
         SettingsGroup(
-            "Insights & search",
-            "Spending, trends and saved records",
-            Icons.Default.BarChart,
-            expanded == "Insights & search",
-            { toggle("Insights & search") },
+            "Navigation",
+            "Choose your shortcuts",
+            Icons.Default.Apps,
+            expanded == "Navigation",
+            { toggle("Navigation") },
         ) {
-            ReportsPanel(model, data)
+            NavigationPreferences()
         }
         SettingsGroup(
             "Receipts",
@@ -125,7 +135,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             { toggle("Receipts") },
         ) {
             ReceiptSettings()
-            Text("Scans stay private drafts until you review and confirm them.")
+            InfoNote("Scans stay private drafts until you review and confirm them.")
             FilledTonalButton(
                 onClick = { open("scan") },
                 modifier = Modifier.fillMaxWidth(),
@@ -135,10 +145,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                 Spacer(Modifier.width(8.dp))
                 Text("Scan or import receipt")
             }
-            Text(
-                "Open Activity for saved receipts and unfinished drafts.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            InfoNote("Open Activity for saved receipts and unfinished drafts.")
         }
         SettingsGroup(
             "Notifications",
@@ -157,12 +164,11 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             { toggle("Security & privacy") },
         ) {
             AppLockSetting()
-            Text(
-                "Your database is encrypted on this device. New scans retain extracted text without storing the photo. Receipt recognition runs offline. No YardMoney usage tracking, bank connections or account required."
+            InfoNote(
+                "Your database is encrypted on this device. New receipt scans retain extracted text without storing the photo. Receipt recognition and barcode decoding run on this device. Barcode camera frames are not saved or uploaded. Optional product lookups send the scanned or entered barcode to Open Food Facts and save product details on this device. Financial records are not sent. No YardMoney usage tracking, bank connections or account required."
             )
-            Text(
-                "Scanning uses Google's ML Kit. Review its privacy information alongside YardMoney's notices.",
-                style = MaterialTheme.typography.bodySmall,
+            InfoNote(
+                "Scanning uses Google's ML Kit. Review its privacy information alongside YardMoney's notices."
             )
             var linkFailed by remember { mutableStateOf(false) }
             TextButton(
@@ -170,15 +176,15 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                     // Throws when no browser is installed or enabled; explain instead of crashing.
                     linkFailed =
                         runCatching {
-                                context.startActivity(
-                                    Intent(
-                                        Intent.ACTION_VIEW,
-                                        Uri.parse(
-                                            "https://developers.google.com/ml-kit/android-data-disclosure"
-                                        ),
-                                    )
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(
+                                        "https://developers.google.com/ml-kit/android-data-disclosure"
+                                    ),
                                 )
-                            }
+                            )
+                        }
                             .isFailure
                 },
                 shape = MaterialTheme.shapes.small,
@@ -200,7 +206,12 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             { toggle("Backup & data") },
         ) {
             BackupPanel(model)
-            OutlinedButton(onClick = { open("statementImport") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Import transactions") }
+            OutlinedButton(
+                onClick = { open("statementImport") },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Import transactions")
+            }
             DataControls(model)
         }
         SettingsGroup(
@@ -214,7 +225,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                 "YardMoney · ${jm.yardmoney.BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
+            InfoNote(
                 "Optional accounts and cloud backup are planned for the first public release. This pilot supports encrypted file backups; no remote account is connected."
             )
         }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,6 +35,7 @@ internal fun ShopEditor(
     back: () -> Unit,
     save: () -> Unit,
     groceryRemaining: Long? = null,
+    browsePrices: (() -> Unit)? = null,
 ) {
     val originalDraft = rememberSaveable(draft.list.id) { draft.toString() }
     var previewExpanded by rememberSaveable { mutableStateOf(false) }
@@ -147,6 +149,18 @@ internal fun ShopEditor(
                             Text(if (busy) "Saving…" else "Save shopping list")
                         }
                     }
+                    if (browsePrices != null)
+                        item {
+                            OutlinedButton(
+                                browsePrices,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ManageSearch, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Browse price guide & barcodes")
+                            }
+                        }
                     item {
                         ShopCatalogPicker(catalog, busy) { item ->
                             val old =

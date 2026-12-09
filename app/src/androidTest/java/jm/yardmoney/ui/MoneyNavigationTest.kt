@@ -25,13 +25,21 @@ class MoneyNavigationTest {
         var selected by mutableStateOf("Home")
         compose.setContent {
             YardTheme {
-                Box(Modifier.width(360.dp)) { MoneyNavigation(selected, { selected = it }, {}) }
+                Box(Modifier.width(360.dp)) {
+                    MoneyNavigation(
+                        selected,
+                        { selected = it },
+                        {},
+                        tabs = listOf("Home", "Activity", "Plan", "Shop", "More"),
+                    )
+                }
             }
         }
         compose.onNodeWithContentDescription("Home").assertIsSelected()
         listOf("Activity", "Plan", "Shop", "More", "Home").forEach {
             compose
                 .onNodeWithContentDescription(it)
+                .performScrollTo()
                 .assertIsDisplayed()
                 .performClick()
                 .assertIsSelected()
@@ -62,7 +70,7 @@ class MoneyNavigationTest {
             val home = compose.onNodeWithContentDescription("Home")
             home.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             home.assertIsFocused()
-            home.performKeyInput { repeat(3) { pressKey(Key.Tab) } }
+            home.performKeyInput { repeat(2) { pressKey(Key.Tab) } }
             add.assertIsFocused()
             add.performKeyInput { pressKey(Key.Enter) }
             assertEquals(2, added)
@@ -71,8 +79,16 @@ class MoneyNavigationTest {
         }
         val bounds = add.getUnclippedBoundsInRoot()
         val planBounds = compose.onNodeWithContentDescription("Plan").getUnclippedBoundsInRoot()
-        assertEquals((planBounds.right - planBounds.left).value, (bounds.right - bounds.left).value, .1f)
-        assertEquals((planBounds.bottom - planBounds.top).value, (bounds.bottom - bounds.top).value, .1f)
+        assertEquals(
+            (planBounds.right - planBounds.left).value,
+            (bounds.right - bounds.left).value,
+            .1f,
+        )
+        assertEquals(
+            (planBounds.bottom - planBounds.top).value,
+            (bounds.bottom - bounds.top).value,
+            .1f,
+        )
         compose.runOnIdle { busy = true }
         add.assertIsNotEnabled()
     }
@@ -82,18 +98,22 @@ class MoneyNavigationTest {
         var tab by mutableStateOf("Plan")
         var open by mutableStateOf(false)
         compose.setContent {
-            YardTheme { Box(Modifier.width(360.dp)) {
-                MoneyNavigation(if (open) "Quick Add" else tab, { tab = it }, { open = true })
-            } }
+            YardTheme {
+                Box(Modifier.width(360.dp)) {
+                    MoneyNavigation(if (open) "Quick Add" else tab, { tab = it }, { open = true })
+                }
+            }
         }
-        compose.onNodeWithText("Quick Add").performTouchInput { click() }
+        compose.onNodeWithContentDescription("Quick Add").performTouchInput { click() }
         compose.onNodeWithContentDescription("Quick Add").assertIsSelected()
         compose.onNodeWithContentDescription("Plan").assertIsNotSelected()
         assertEquals("Plan", tab)
         compose.runOnIdle { open = false }
         compose.onNodeWithContentDescription("Quick Add").assertIsNotSelected()
         compose.onNodeWithContentDescription("Plan").assertIsSelected()
-        compose.onNodeWithTag("Navigation Quick Add icon", useUnmergedTree = true).performTouchInput { click() }
+        compose
+            .onNodeWithTag("Navigation Quick Add icon", useUnmergedTree = true)
+            .performTouchInput { click() }
         compose.onNodeWithContentDescription("Quick Add").assertIsSelected()
         assertEquals("Plan", tab)
     }
@@ -106,13 +126,14 @@ class MoneyNavigationTest {
                 YardTheme { Box(Modifier.width(320.dp)) { MoneyNavigation("Plan", {}, {}) } }
             }
         }
-        listOf("Home", "Activity", "Plan", "Shop", "More", "Quick Add").forEach {
+        listOf("Home", "Activity", "Plan", "More", "Quick Add").forEach {
             compose
                 .onNodeWithContentDescription(it)
+                .performScrollTo()
                 .assertIsDisplayed()
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
-            compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()
+            if (it != "Quick Add") compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()
         }
     }
 
@@ -124,16 +145,29 @@ class MoneyNavigationTest {
             YardTheme {
                 if (visible)
                     StagedEditSheet("Quick Add", "", false, false, { visible = false }) {
-                        QuickAddContent("", QuickAddDraft(), emptyList(), emptyList(), emptyList(), emptyList(),
-                            false, false, onLine = {}, onDraft = {}, onRepeat = { _, _ -> }, onSave = {},
-                            onEdit = { action = "EXPENSE"; visible = false },
-                            onAction = { action = it.name; visible = false })
+                        QuickAddContent(
+                            "",
+                            QuickAddDraft(),
+                            emptyList(),
+                            emptyList(),
+                            emptyList(),
+                            emptyList(),
+                            false,
+                            false,
+                            onLine = {},
+                            onDraft = {},
+                            onRepeat = { _, _ -> },
+                            onSave = {},
+                            onAction = {
+                                action = it.name
+                                visible = false
+                            },
+                        )
                     }
             }
         }
         listOf(
                 "Income" to "INCOME",
-                "More details" to "EXPENSE",
                 "Transfer" to "TRANSFER",
                 "Scan receipt" to "SCAN",
                 "Paste alert text" to "PASTE",

@@ -26,11 +26,16 @@ internal fun MainForms(
     if (route == "missingRecord") MissingRecordNotice(close)
     key(form) {
         when {
-            route == "categoryRules" -> StagedEditSheet("Category rules", "", busy, false, close) {
-                CategoryRulesPage(data.categoryRules.map { it.suggestion() },
-                    edit = { setForm("editRule:$it") }, add = { setForm("categoryRule") })
-            }
-            route == "categoryRule" -> CategoryRuleEditor(model, data, null, busy) { setForm("categoryRules") }
+            route == "categoryRules" ->
+                StagedEditSheet("Category rules", "", busy, false, close) {
+                    CategoryRulesPage(
+                        data.categoryRules.map { it.suggestion() },
+                        edit = { setForm("editRule:$it") },
+                        add = { setForm("categoryRule") },
+                    )
+                }
+            route == "categoryRule" ->
+                CategoryRuleEditor(model, data, null, busy) { setForm("categoryRules") }
             route.startsWith("editRule:") -> {
                 val rule = data.categoryRules.find { it.id == id }
                 if (rule == null) MissingRecordNotice(close)
@@ -70,9 +75,28 @@ internal fun MainForms(
                         model.repo.addGoal(v[0], Money.positive(v[1]), Money.parse(v[2]))
                     }
                 }
-            route == "commitment" -> ReservationEditor(model, data, null, scope, busy, close)
-            route == "split" ->
-                data.ledger.profile?.let { BudgetForm(model, it, busy, close) }
+            route == "safeExplanation" -> SafeExplanation(scopedFinance(data, scope), model.repo.today, { setForm(it) }, close)
+            route == "recurring" -> RecurringEditor(model, data, null, scope, busy, close)
+            route.startsWith("editRecurring:") -> {
+                val template = data.templates.find { it.id == id }
+                if(template == null) MissingRecordNotice(close)
+                else RecurringEditor(model, data, template, scope, busy, close)
+            }
+            route == "recurringGroup" -> SimpleForm("New group", listOf("Group name"), listOf(""), busy, close) { values, _ ->
+                model.act(close) { require(values[0].isNotBlank()); model.repo.dao.put(RecurringGroup(values[0].trim().take(120))) }
+            }
+            route.startsWith("toggleRecurring:") || route.startsWith("deleteRecurring:") -> {
+                val template = data.templates.find { it.id == id }
+                if(template == null) MissingRecordNotice(close)
+                else AlertDialog(onDismissRequest = close,
+                    title = { Text(if(route.startsWith("delete")) "Delete ${template.name}?" else if(template.active) "Pause ${template.name}?" else "Resume ${template.name}?") },
+                    text = { Text(if(route.startsWith("delete")) "Unpaid dates are removed. Paid history stays in Activity." else "Paused payments are excluded from your plan. Resuming restores unpaid dates, including overdue payments.") },
+                    confirmButton = { TextButton(enabled = !busy, onClick = { model.act(close) { if(route.startsWith("delete")) model.repo.deleteRecurring(id) else model.repo.setRecurringActive(id, !template.active) } }) { Text("Confirm") } },
+                    dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+            }
+            route == "commitment" ->
+                ReservationEditor(model, data, null, scope, busy, close = close)
+            route == "split" -> data.ledger.profile?.let { BudgetForm(model, it, busy, close) }
             route == "payday" ->
                 data.ledger.profile?.let { profile ->
                     SimpleForm(
@@ -136,7 +160,7 @@ internal fun MainForms(
             route.startsWith("editCommit:") ->
                 data.ledger.commitments
                     .find { it.commitment.id == id }
-                    ?.let { ReservationEditor(model, data, it, scope, busy, close) }
+                    ?.let { ReservationEditor(model, data, it, scope, busy, close = close) }
             route.startsWith("delete:") ->
                 AlertDialog(
                     onDismissRequest = close,

@@ -26,6 +26,7 @@ internal object Prefs {
 
     // Keys in NAVIGATION
     const val ACCOUNT_SCOPE = "account_scope"
+    const val NAV_TABS = "nav_tabs"
 }
 
 internal fun Context.appearancePrefs(): SharedPreferences =

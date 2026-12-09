@@ -19,6 +19,20 @@ import jm.yardmoney.Prefs
 import jm.yardmoney.appearancePrefs
 import jm.yardmoney.core.ColorContrast
 
+internal data class ThemePreset(val background: Long, val surface: Long, val accent: Long)
+
+internal val themePresets =
+    linkedMapOf(
+        "Dracula" to ThemePreset(0xFF282A36, 0xFF343746, 0xFFBD93F9),
+        "One Dark Pro" to ThemePreset(0xFF282C34, 0xFF333842, 0xFF61AFEF),
+        "Midnight Dark" to ThemePreset(0xFF080E1D, 0xFF15223A, 0xFF8BAAFF),
+        "Nord" to ThemePreset(0xFF2E3440, 0xFF3B4252, 0xFF88C0D0),
+        "Tokyo Night" to ThemePreset(0xFF1A1B26, 0xFF24283B, 0xFFBB9AF7),
+        "Rose Pine" to ThemePreset(0xFF191724, 0xFF26233A, 0xFFEBBCBA),
+    )
+internal val appearanceModes = listOf("System", "Light", "Dark", "AMOLED") + themePresets.keys
+internal val LocalReferencePalette = staticCompositionLocalOf { true }
+
 private fun SharedPreferences.appearance() =
     Appearance(
         getString(Prefs.THEME, "System") ?: "System",
@@ -50,9 +64,35 @@ internal fun rememberAppearance(): State<Appearance> {
 }
 
 internal fun Appearance.isDark(system: Boolean) =
-    mode == "Dark" || mode == "AMOLED" || mode == "System" && system
+    mode in themePresets || mode == "Dark" || mode == "AMOLED" || mode == "System" && system
 
 internal fun customColors(appearance: Appearance, dark: Boolean): ColorScheme {
+    themePresets[appearance.mode]?.let { preset ->
+        val bg = Color(preset.background)
+        val panel = Color(preset.surface)
+        val highest = Color(ColorContrast.blend(panel.toArgb(), 0xFFFFFFFF.toInt(), .08))
+        val seed =
+            customColors(appearance.copy(mode = "Dark", accent = preset.accent.toInt()), true)
+        return accessibleColors(
+            seed.copy(
+                primary = readable(Color(preset.accent), highest),
+                background = bg,
+                surface = bg,
+                surfaceDim = bg,
+                surfaceContainerLowest = bg,
+                surfaceContainerLow = Color(ColorContrast.blend(bg.toArgb(), panel.toArgb(), .5)),
+                surfaceContainer = panel,
+                surfaceContainerHigh = panel,
+                surfaceContainerHighest = highest,
+                surfaceVariant = panel,
+                surfaceBright = highest,
+                secondary = readable(seed.secondary, highest),
+                tertiary = readable(seed.tertiary, highest),
+                outlineVariant =
+                    Color(ColorContrast.blend(panel.toArgb(), 0xFFFFFFFF.toInt(), .20)),
+            )
+        )
+    }
     val black = appearance.mode == "AMOLED"
     val surface = Color(if (black) 0xFF000000 else if (dark) 0xFF121318 else 0xFFF4F7F5)
     fun tint(f: Double) = Color(ColorContrast.blend(surface.toArgb(), appearance.accent, f))
@@ -144,7 +184,7 @@ internal fun YardTheme(content: @Composable () -> Unit) {
     val dark = appearance.isDark(isSystemInDarkTheme())
     val context = LocalContext.current
     val colors =
-        if (appearance.dynamic && Build.VERSION.SDK_INT >= 31) {
+        if (appearance.dynamic && appearance.mode !in themePresets && Build.VERSION.SDK_INT >= 31) {
             val dynamic =
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             accessibleColors(
@@ -171,6 +211,10 @@ internal fun YardTheme(content: @Composable () -> Unit) {
             ),
         content = {
             CompositionLocalProvider(
+                LocalReferencePalette provides
+                    (appearance.mode in listOf("System", "Dark") &&
+                        !appearance.dynamic &&
+                        appearance.accent == 0xFF145D4D.toInt()),
                 LocalMotion provides appearance.motion,
                 LocalLayoutSpacing provides appearance.spacing.gap.dp,
                 content = content,
@@ -201,16 +245,24 @@ internal fun AppearancePanel() {
         "Calm softly fades between menus. Slide adds a small upward glide, and Expressive adds a gentle zoom and smooths charts. Off switches views immediately. Android’s animation setting is respected.",
         style = MaterialTheme.typography.bodySmall,
     )
-    Choice("Appearance", appearance.mode, listOf("System", "Light", "Dark", "AMOLED")) {
-        prefs.edit().putString(Prefs.THEME, it).apply()
+    Choice("Appearance", appearance.mode, appearanceModes) {
+        prefs
+            .edit()
+            .putString(Prefs.THEME, it)
+            .apply { if (it in themePresets) putBoolean(Prefs.DYNAMIC, false) }
+            .apply()
     }
     Text(
-        "System follows your phone. AMOLED uses a true black page background.",
+        "System follows your phone. AMOLED uses true black. Named themes include their own background and accent palette.",
         style = MaterialTheme.typography.bodySmall,
     )
     if (Build.VERSION.SDK_INT >= 31)
         Tick("Use Android wallpaper colors", appearance.dynamic) {
-            prefs.edit().putBoolean(Prefs.DYNAMIC, it).apply()
+            prefs
+                .edit()
+                .putBoolean(Prefs.DYNAMIC, it)
+                .apply { if (it && appearance.mode in themePresets) putString(Prefs.THEME, "Dark") }
+                .apply()
         }
     else
         Text(
@@ -235,6 +287,7 @@ internal fun AppearancePanel() {
             .edit()
             .putInt(Prefs.ACCENT, accents.getValue(it).toInt())
             .putBoolean(Prefs.DYNAMIC, false)
+            .apply { if (appearance.mode in themePresets) putString(Prefs.THEME, "Dark") }
             .apply()
     }
     var custom by
@@ -250,6 +303,7 @@ internal fun AppearancePanel() {
                 .edit()
                 .putInt(Prefs.ACCENT, (0xFF000000L or custom.drop(1).toLong(16)).toInt())
                 .putBoolean(Prefs.DYNAMIC, false)
+                .apply { if (appearance.mode in themePresets) putString(Prefs.THEME, "Dark") }
                 .apply()
         },
         shape = MaterialTheme.shapes.small,
@@ -257,7 +311,7 @@ internal fun AppearancePanel() {
         Text("Apply custom color")
     }
     Text(
-        "Accent tones adjust for readable text. Choosing an accent turns off wallpaper colors.",
+        "Accent tones adjust for readable text. Choosing an accent turns off wallpaper colors. Custom accents and wallpaper colors switch named themes to Dark.",
         style = MaterialTheme.typography.bodySmall,
     )
 }

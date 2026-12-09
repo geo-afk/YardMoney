@@ -21,3 +21,9 @@ local.properties
 # Generated release archives and IDE migration scaffolding.
 /dist/
 /.github/modernize/
+
+# Local capture helpers and generated screenshots.
+/.tmp-*
+/screenshots/
+__pycache__/
+*.py[cod]

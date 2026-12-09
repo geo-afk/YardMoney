@@ -25,15 +25,12 @@ class LiveBudgetAndBillsUiTest {
 
     private fun waitForUsage(needle: String) {
         compose.waitUntil(10000) {
-            compose
-                .onAllNodes(hasContentDescription(needle, substring = true))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
+            compose.onAllNodes(hasText(needle)).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
-    fun committedRecordsRefreshDonutWithoutChangingMenus() = runBlocking {
+    fun committedRecordsRefreshBudgetWithoutChangingMenus() = runBlocking {
         System.loadLibrary("sqlcipher")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db =
@@ -60,6 +57,7 @@ class LiveBudgetAndBillsUiTest {
                 100000,
             )
             val cash = repo.snapshot.first().ledger.accounts.single().account.id
+            repo.saveIncome(10000, "MONTHLY", 10000)
             compose.setContent {
                 // Room emits on its executor; keep the test's UI producer on Android's main thread,
                 // matching the lifecycle collectors used by the application.
@@ -70,18 +68,16 @@ class LiveBudgetAndBillsUiTest {
                     )
                 YardTheme {
                     Surface {
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
-                            if (data != null) BudgetOverview(data!!, today)
-                            else Text("Loading test ledger")
-                        }
+                        if (data != null) PlanPage(data!!, today, null, {})
+                        else Text("Loading test ledger")
                     }
                 }
             }
-            waitForUsage("J$0 used of J$0")
+            waitForUsage("J$50 free")
             repo.post(
                 TransactionInput("pay", "INCOME", 10000, today, "Pay", "Income", "NEEDS", cash)
             )
-            waitForUsage("J$0 used of J$50")
+            waitForUsage("J$50 free")
             val expense =
                 repo.post(
                     TransactionInput(
@@ -95,7 +91,7 @@ class LiveBudgetAndBillsUiTest {
                         cash,
                     )
                 )
-            waitForUsage("J$10 used of J$50")
+            waitForUsage("J$40 free")
             val refund =
                 repo.post(
                     TransactionInput(
@@ -110,15 +106,16 @@ class LiveBudgetAndBillsUiTest {
                         refundOfId = expense,
                     )
                 )
-            waitForUsage("J$7.50 used of J$50")
+            waitForUsage("J$42.50 free")
             repo.post(
                 TransactionInput("pay2", "INCOME", 5000, today, "Pay", "Income", "NEEDS", cash)
             )
-            waitForUsage("J$7.50 used of J$75")
+            repo.saveIncome(15000, "MONTHLY", 15000)
+            waitForUsage("J$67.50 free")
             repo.deleteTransaction(refund)
-            waitForUsage("J$10 used of J$75")
+            waitForUsage("J$65 free")
             repo.deleteTransaction(expense)
-            waitForUsage("J$0 used of J$75")
+            waitForUsage("J$75 free")
             repo.addAccount("Stash", "SAVINGS", 0, false)
             val savings =
                 repo.snapshot
@@ -141,7 +138,7 @@ class LiveBudgetAndBillsUiTest {
                     toAccountId = savings,
                 )
             )
-            waitForUsage("J$20 used of J$30")
+            waitForUsage("J$10 not moved")
         } finally {
             db.close()
         }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -36,6 +37,7 @@ internal fun ShoppingPage(
     val encoded by drafts.state.collectAsStateWithLifecycle()
     val draft = remember(encoded) { ShopDraft.decode(encoded) }
     var route by rememberSaveable { mutableStateOf("home") }
+    var guideReturn by rememberSaveable { mutableStateOf("home") }
     var selectedId by rememberSaveable { mutableStateOf("") }
     var discard by rememberSaveable { mutableStateOf(false) }
     var replaceDraft by rememberSaveable { mutableStateOf(false) }
@@ -64,11 +66,44 @@ internal fun ShoppingPage(
         if (draft != null) replaceDraft = true else newList()
     }
     fun back() {
-        if (route == "edit") discard = true else route = if (route == "detail") "lists" else "home"
+        if (route == "edit") discard = true
+        else
+            route =
+                when (route) {
+                    "guide" -> guideReturn
+                    "detail" -> "lists"
+                    else -> "home"
+                }
     }
     BackHandler(route != "home") { back() }
     Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.TopCenter) {
         when {
+            route == "guide" ->
+                ReferenceDataPage(
+                    back = ::back,
+                    hasDraft = draft != null,
+                    manual = { if (draft == null) newList() else route = "edit" },
+                    add = { item ->
+                        val current =
+                            draft
+                                ?: ShopDraft(
+                                    ShoppingList(
+                                        FinanceRepository.id(),
+                                        "Groceries, ${model.repo.today}",
+                                        model.repo.today.toString(),
+                                    ),
+                                    emptyList(),
+                                )
+                        // Explicit choice of a store price is copied into the draft, never a
+                        // purchase.
+                        drafts.store(
+                            current.copy(
+                                items = current.items + item.copy(listId = current.list.id)
+                            )
+                        )
+                        route = "edit"
+                    },
+                )
             route == "edit" && draft != null ->
                 ShopEditor(
                     draft,
@@ -76,6 +111,10 @@ internal fun ShoppingPage(
                     busy,
                     safe.safeMinor,
                     groceryRemaining = groceryRemaining,
+                    browsePrices = {
+                        guideReturn = "edit"
+                        route = "guide"
+                    },
                     change = drafts::store,
                     // The shared sheet has already confirmed discard; avoid a second prompt.
                     back = {
@@ -228,12 +267,6 @@ internal fun ShoppingPage(
                     contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    item {
-                        SectionHeading(
-                            "Make room for a better shop",
-                            subtitle = "Plan it. Price it. Pick it up.",
-                        )
-                    }
                     if (draft != null)
                         item {
                             ShopEntryCard(
@@ -262,6 +295,16 @@ internal fun ShoppingPage(
                             badge = data.shopping.lists.size,
                         ) {
                             route = "lists"
+                        }
+                    }
+                    item {
+                        ShopEntryCard(
+                            "Price guide & barcode lookup",
+                            "Compare dated CAC prices and find product details",
+                            MoneyIdentity(Icons.AutoMirrored.Filled.ManageSearch, 0xFF00865A),
+                        ) {
+                            guideReturn = "home"
+                            route = "guide"
                         }
                     }
                     item {

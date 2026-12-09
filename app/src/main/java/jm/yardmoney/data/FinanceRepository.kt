@@ -13,16 +13,52 @@ class FinanceRepository(private val db: YardDatabase) {
     val today
         get() = jamaicaToday()
 
+    suspend fun setSpendingPeriod(period: String) = db.withTransaction {
+        require(period in setOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY"))
+        dao.put(requireNotNull(dao.getProfile()).copy(spendingPeriod = period))
+    }
+
+    suspend fun saveIncome(gross: Long, frequency: String, actual: Long?) = db.withTransaction {
+        require(frequency in setOf("YEARLY", "MONTHLY", "FORTNIGHTLY", "WEEKLY", "DAILY"))
+        require(gross in 0..Money.MAX_MINOR && (actual == null || actual in 0..Money.MAX_MINOR))
+        val p = requireNotNull(dao.getProfile())
+        dao.put(p.copy(grossMinor = gross, incomeFrequency = frequency, actualNetMinor = actual))
+    }
+
+    suspend fun updateRecurring(template: BillTemplate) = db.withTransaction {
+        val old = requireNotNull(dao.template(template.id))
+        require(template.name.isNotBlank() && template.amountMinor in 1..Money.MAX_MINOR)
+        require(template.bucket in setOf("NEEDS", "WANTS", "SAVINGS"))
+        require(template.frequency in RecurringSchedule.frequencies || template.frequency == "CUSTOM")
+        require(template.customDays in 1..3650)
+        require(template.accountId == null || dao.account(template.accountId) != null)
+        val first = LocalDate.parse(template.firstDate)
+        require(first >= today.minusYears(1))
+        dao.cancelUnpaidSeries("${old.id}@%")
+        dao.update(template.copy(anchorDay = first.dayOfMonth))
+        materializeBills()
+    }
+
+    suspend fun setRecurringActive(id: String, active: Boolean) = db.withTransaction {
+        val template = requireNotNull(dao.template(id))
+        // Paused occurrences are retained so resuming cannot recreate an already paid date.
+        dao.update(template.copy(active = active))
+        if (active) materializeBills()
+    }
+
+    suspend fun deleteRecurring(id: String) = db.withTransaction {
+        val template = requireNotNull(dao.template(id))
+        dao.cancelUnpaidSeries("$id@%")
+        dao.update(template.copy(active = false, deleted = true))
+    }
+
     // Shopping edits (a checkbox tap) are frequent and independent of the ledger, so they are
     // read on their own instead of reloading every table. conflate(): when writes arrive faster
     // than a read finishes, only the newest state is read.
     private val shoppingState: Flow<ShoppingState> =
-        db.invalidationTracker
-            .createFlow("shopping_lists", "shopping_items")
-            .conflate()
-            .map {
-                db.withTransaction { ShoppingState(dao.readLists(), dao.readShoppingItems()) }
-            }
+        db.invalidationTracker.createFlow("shopping_lists", "shopping_items").conflate().map {
+            db.withTransaction { ShoppingState(dao.readLists(), dao.readShoppingItems()) }
+        }
 
     private val ledgerSnapshot: Flow<FinanceSnapshot> =
         db.invalidationTracker
@@ -41,6 +77,7 @@ class FinanceRepository(private val db: YardDatabase) {
                 "receipt_items",
                 "price_observations",
                 "bill_templates",
+                "recurring_groups",
                 "category_limits",
             )
             .conflate()
@@ -63,43 +100,83 @@ class FinanceRepository(private val db: YardDatabase) {
                         dao.readEntries(),
                         dao.readContributions(),
                         dao.readReceiptItems(),
+                        templates = dao.allTemplates(),
+                        recurringGroups = dao.recurringGroups(),
                     )
                 }
             }
 
-    private val categoryRules: Flow<List<CategoryRule>> = db.invalidationTracker
-        .createFlow("category_rules").conflate().map { dao.readCategoryRules() }
+    private val categoryRules: Flow<List<CategoryRule>> =
+        db.invalidationTracker.createFlow("category_rules").conflate().map {
+            dao.readCategoryRules()
+        }
 
     suspend fun saveCategoryRule(rule: CategoryRule) = db.withTransaction {
         CategoryRuleMatcher.validate(rule.suggestion())
-        require(rule.accountId == null || dao.account(rule.accountId) != null) { "Choose a valid account." }
+        require(rule.accountId == null || dao.account(rule.accountId) != null) {
+            "Choose a valid account."
+        }
         dao.put(rule.copy(pattern = rule.pattern.trim(), category = rule.category.trim()))
     }
 
-    suspend fun deleteCategoryRule(id: String) { dao.deleteCategoryRule(id) }
+    suspend fun deleteCategoryRule(id: String) {
+        dao.deleteCategoryRule(id)
+    }
 
     suspend fun categorySuggestion(merchant: String, accountId: String?) =
-        CategoryRuleMatcher.match(merchant, accountId, dao.readCategoryRules().map { it.suggestion() })
+        CategoryRuleMatcher.match(
+            merchant,
+            accountId,
+            dao.readCategoryRules().map { it.suggestion() },
+        )
 
-    private val imports = db.invalidationTracker.createFlow("import_batches", "import_mappings", "import_records")
-        .conflate().map { db.withTransaction { ImportState(dao.readImportBatches(), dao.readImportMappings()) } }
+    private val imports =
+        db.invalidationTracker
+            .createFlow("import_batches", "import_mappings", "import_records")
+            .conflate()
+            .map {
+                db.withTransaction {
+                    ImportState(dao.readImportBatches(), dao.readImportMappings())
+                }
+            }
 
     /** A single transaction: mapping, provenance, entries and splits commit together. */
-    suspend fun importStatement(batchId: String, accountId: String, mapping: StatementMapping,
-        rows: List<StatementRow>, allowDuplicates: Boolean = false, progress: (Int, Int) -> Unit = { _, _ -> }): Int = db.withTransaction {
+    suspend fun importStatement(
+        batchId: String,
+        accountId: String,
+        mapping: StatementMapping,
+        rows: List<StatementRow>,
+        allowDuplicates: Boolean = false,
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ): Int = db.withTransaction {
         StatementCsv.validateMapping(mapping)
         require(batchId.matches(Regex("[a-f0-9]{64}"))) { "Choose a valid statement batch." }
         require(dao.account(accountId) != null) { "Choose a valid account." }
-        require(rows.size in 1..StatementCsv.MAX_ROWS && rows.all { it.issues.isEmpty() && it.date != null && it.signedMinor != null }) {
+        require(
+            rows.size in 1..StatementCsv.MAX_ROWS &&
+                rows.all { it.issues.isEmpty() && it.date != null && it.signedMinor != null }
+        ) {
             "Select valid statement rows before importing."
         }
         if (dao.importBatch(batchId) != null) return@withTransaction 0
         val entries = dao.readEntries().groupBy { it.transactionId }
-        val known = dao.readTransactions().filter { it.kind in listOf("EXPENSE", "INCOME") }.flatMap { tx ->
-            entries[tx.id].orEmpty().filter { it.accountId == accountId }.map {
-                StatementCsv.fingerprint(accountId, LocalDate.parse(tx.date), it.signedMinor, tx.description)
-            }
-        }.toMutableSet()
+        val known =
+            dao.readTransactions()
+                .filter { it.kind in listOf("EXPENSE", "INCOME") }
+                .flatMap { tx ->
+                    entries[tx.id]
+                        .orEmpty()
+                        .filter { it.accountId == accountId }
+                        .map {
+                            StatementCsv.fingerprint(
+                                accountId,
+                                LocalDate.parse(tx.date),
+                                it.signedMinor,
+                                tx.description,
+                            )
+                        }
+                }
+                .toMutableSet()
         val rules = dao.readCategoryRules().map { it.suggestion() }
         dao.insert(ImportBatch(batchId, accountId, System.currentTimeMillis(), rows.size))
         dao.put(mapping.persisted(accountId))
@@ -107,12 +184,26 @@ class FinanceRepository(private val db: YardDatabase) {
         rows.forEachIndexed { index, row ->
             val date = requireNotNull(row.date)
             val signed = requireNotNull(row.signedMinor)
-            require(row.hash.matches(Regex("[a-f0-9]{64}")) && signed != 0L) { "Check the statement row." }
-            val duplicate = !known.add(StatementCsv.fingerprint(accountId, date, signed, row.description))
+            require(row.hash.matches(Regex("[a-f0-9]{64}")) && signed != 0L) {
+                "Check the statement row."
+            }
+            val duplicate =
+                !known.add(StatementCsv.fingerprint(accountId, date, signed, row.description))
             if (!duplicate || allowDuplicates) {
                 val rule = CategoryRuleMatcher.match(row.description, accountId, rules)
-                val id = postInside(TransactionInput("import:$batchId:${row.hash}", if (signed < 0) "EXPENSE" else "INCOME",
-                    kotlin.math.abs(signed), date, row.description, rule?.category ?: "Other", rule?.bucket ?: "NEEDS", accountId))
+                val id =
+                    postInside(
+                        TransactionInput(
+                            "import:$batchId:${row.hash}",
+                            if (signed < 0) "EXPENSE" else "INCOME",
+                            kotlin.math.abs(signed),
+                            date,
+                            row.description,
+                            rule?.category ?: "Other",
+                            rule?.bucket ?: "NEEDS",
+                            accountId,
+                        )
+                    )
                 dao.insert(ImportRecord(id, batchId, row.hash))
                 count++
             }
@@ -124,14 +215,22 @@ class FinanceRepository(private val db: YardDatabase) {
 
     suspend fun undoStatementImport(batchId: String) = db.withTransaction {
         val records = dao.importRecords(batchId)
-        require(records.none { dao.refundCount(it.transactionId) > 0 }) { "Remove linked refunds before undoing this import." }
-        require(records.none { dao.transactionReceipts(it.transactionId).isNotEmpty() }) { "Remove linked receipts before undoing this import." }
+        require(records.none { dao.refundCount(it.transactionId) > 0 }) {
+            "Remove linked refunds before undoing this import."
+        }
+        require(records.none { dao.transactionReceipts(it.transactionId).isNotEmpty() }) {
+            "Remove linked receipts before undoing this import."
+        }
         records.forEach { dao.deleteTransaction(it.transactionId) }
         dao.deleteImportBatch(batchId)
     }
 
     val snapshot: Flow<FinanceSnapshot> =
-        combine(ledgerSnapshot, shoppingState, categoryRules, imports) { ledger, shopping, rules, importState ->
+        combine(ledgerSnapshot, shoppingState, categoryRules, imports) {
+            ledger,
+            shopping,
+            rules,
+            importState ->
             ledger.copy(shopping = shopping, categoryRules = rules, imports = importState)
         }
 
@@ -322,9 +421,18 @@ class FinanceRepository(private val db: YardDatabase) {
         dueDate: LocalDate?,
         goalId: String? = null,
         frequency: String = "ONCE",
+        dueTime: String? = null,
         submissionKey: String = id(),
         accountId: String? = null,
+        bucket: String = if (kind == "SAVINGS") "SAVINGS" else "NEEDS",
+        category: String = "Other",
+        groupName: String = "Other",
+        notes: String = "",
+        customDays: Int = 1,
+        linkedTransactionId: String? = null,
     ) = db.withTransaction {
+        require(bucket in setOf("NEEDS", "WANTS", "SAVINGS"))
+        require(customDays in 1..3650)
         require(accountId == null || dao.account(accountId) != null) {
             "Choose a valid funding account."
         }
@@ -335,6 +443,9 @@ class FinanceRepository(private val db: YardDatabase) {
             "Enter a name and an amount above zero."
         }
         require(kind in setOf("BILL", "SAVINGS", "DEBT", "RESERVE"))
+        require(dueTime == null || runCatching { java.time.LocalTime.parse(dueTime) }.isSuccess) {
+            "Choose a valid due time."
+        }
         if (frequency == "ONCE")
             dao.insert(
                 Commitment(
@@ -346,13 +457,14 @@ class FinanceRepository(private val db: YardDatabase) {
                     dueDate?.toString(),
                     goalId,
                     accountId,
+                    dueTime = dueTime,
                 )
             )
         else {
             require(dueDate != null && dueDate >= today.minusYears(1)) {
                 "Recurring bills need a recent or future due date."
             }
-            require(frequency in setOf("WEEKLY", "FORTNIGHTLY", "MONTHLY"))
+            require(frequency in RecurringSchedule.frequencies || frequency == "CUSTOM")
             dao.insert(
                 BillTemplate(
                     submissionKey,
@@ -362,10 +474,27 @@ class FinanceRepository(private val db: YardDatabase) {
                     dueDate.toString(),
                     frequency,
                     dueDate.dayOfMonth,
+                    bucket = bucket, category = category, groupName = groupName.ifBlank { "Other" },
+                    notes = notes, customDays = customDays,
                     accountId = accountId,
+                    dueTime = dueTime,
                 )
             )
             materializeBills()
+            if (linkedTransactionId != null) {
+                val tx = dao.transaction(linkedTransactionId) ?: error("Transaction not found.")
+                require(tx.kind == "EXPENSE" && tx.amountMinor == amount && tx.bucket == bucket)
+                require(dao.readSettlements().none { it.transactionId == tx.id }) { "This payment is already linked." }
+                require(accountId == null || dao.readEntries().any { it.transactionId == tx.id && it.accountId == accountId })
+                require(LocalDate.parse(tx.date) <= dueDate && LocalDate.parse(tx.date) >= dueDate.minusDays(31))
+                val occurrenceKey = "$submissionKey@${tx.date}"
+                var occurrence = dao.readCommitments().firstOrNull { it.commitment.occurrenceKey == occurrenceKey }?.commitment
+                if(occurrence == null) {
+                    occurrence = Commitment(id(), occurrenceKey, name.trim(), kind, amount, tx.date, accountId = accountId)
+                    dao.insert(occurrence)
+                }
+                dao.insert(Settlement(id(), occurrence.id, tx.id, amount))
+            }
         }
     }
 
@@ -392,14 +521,15 @@ class FinanceRepository(private val db: YardDatabase) {
                             template.amountMinor,
                             date.toString(),
                             accountId = template.accountId,
+                            dueTime = template.dueTime,
                         )
                     )
                 date =
-                    PaySchedule.nextAfter(
+                    if (template.frequency == "CUSTOM") date.plusDays(template.customDays.toLong()) else RecurringSchedule.nextAfter(
                         date,
-                        PayFrequency.valueOf(template.frequency),
-                        template.anchorDay,
-                    )!!
+                        template.frequency,
+                        LocalDate.parse(template.firstDate),
+                    )
             }
         }
     }
@@ -410,8 +540,12 @@ class FinanceRepository(private val db: YardDatabase) {
         amount: Long,
         due: LocalDate?,
         accountId: String? = null,
+        dueTime: String? = null,
     ) = db.withTransaction {
         val c = dao.commitment(id) ?: error("Reservation not found.")
+        require(dueTime == null || runCatching { java.time.LocalTime.parse(dueTime) }.isSuccess) {
+            "Choose a valid due time."
+        }
         require(name.isNotBlank() && amount in 1..Money.MAX_MINOR && amount >= dao.settled(id)) {
             "Amount cannot be below payments already made."
         }
@@ -422,6 +556,7 @@ class FinanceRepository(private val db: YardDatabase) {
                 amountMinor = amount,
                 dueDate = due?.toString(),
                 accountId = accountId,
+                dueTime = dueTime,
             )
         )
     }
@@ -434,7 +569,7 @@ class FinanceRepository(private val db: YardDatabase) {
         dao.deleteCommitment(id)
         if (c.occurrenceKey.contains('@')) {
             val template = c.occurrenceKey.substringBefore('@')
-            dao.stopTemplate(template)
+            dao.template(template)?.let { dao.update(it.copy(active = false, deleted = true)) }
             dao.cancelUnpaidSeries("$template@%")
         }
     }

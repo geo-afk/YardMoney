@@ -12,7 +12,7 @@ internal fun chartColors(scheme: ColorScheme): List<Color> {
     val dark = ColorContrast.luminance(scheme.surface.toArgb()) < .5
     val seeds =
         if (dark) listOf(0xFF34D399, 0xFF60A5FA, 0xFFC084FC)
-        else listOf(0xFF00865A, 0xFF2563EB, 0xFF9333EA)
+        else listOf(0xFF00A875, 0xFF3878FF, 0xFFB04CFF)
     return seeds.map {
         Color(ColorContrast.readable(it.toInt(), scheme.surfaceContainerHighest.toArgb(), 3.0))
     }

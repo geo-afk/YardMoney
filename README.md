@@ -11,7 +11,6 @@ The current **0.4.2 local pilot** stores financial records on your device and wo
 - [Project status](#project-status)
 - [Who it is for](#who-it-is-for)
 - [Features](#features)
-- [Screenshots](#screenshots)
 - [Install and start](#install-and-start)
 - [Using YardMoney](#using-yardmoney)
 - [Privacy, security and backup](#privacy-security-and-backup)
@@ -22,7 +21,6 @@ The current **0.4.2 local pilot** stores financial records on your device and wo
 - [Financial and receipt rules](#financial-and-receipt-rules)
 - [Troubleshooting](#troubleshooting)
 - [Contributing and support](#contributing-and-support)
-- [Release roadmap](#release-roadmap)
 - [Documentation and references](#documentation-and-references)
 - [License](#license)
 
@@ -35,15 +33,9 @@ The current **0.4.2 local pilot** stores financial records on your device and wo
 | Currency | Jamaican dollars (JMD), displayed as J$ where applicable |
 | Android support | Android 8.0 / API 26 minimum; compile and target API 36 |
 | Accounts and connectivity | Local use without sign-in; optional identity and cloud backup remain planned |
-| Latest host verification | 138 unit tests passed on 6 October 2026 |
-| Latest device verification | Full Pixel 8 Pro run: 105/106 passed; corrected test assertion and new CSV flow passed in focused reruns |
-| Latest build checks | Debug assembly, host tests, lint and instrumentation APK compilation passed; release/signature/alignment checks were not rerun for capture/import |
-| Android lint | Zero errors and 48 warnings on 6 October 2026 |
 | License | MIT; copyright 2026 Geovanni Stewart |
 
-The capture/import checks were recorded on **6 October 2026** using the isolated `jm.yardmoney.testhost` installation on a Pixel 8 Pro running Android 17. The full device run passed 105 of 106 tests; its remaining failure was an expense-split sign expectation in a new test. After correcting that assertion, the focused import suite passed all six tests, including CSV sharing, rotation, explicit import and undo. The latest full suite was not repeated after the final date-format picker correction. Optimized release assembly and APK signature/alignment checks were not rerun for these changes.
-
-Camera usability, real-receipt accuracy, fresh-device recovery, background reminders and a broader accessibility/device matrix still need manual validation. See [the device checklist](docs/07-device-validation.md).
+Camera usability, real-receipt accuracy, fresh-device recovery, background reminders and a broader accessibility/device matrix still need manual validation. See [the device checklist](docs/manual-testing.md).
 
 ## Who it is for
 
@@ -66,6 +58,7 @@ This pilot is a manual financial tracker. It does not connect to banks, move mon
 | Activity | Switch record types and date ranges to explore a column chart and matching list; record income, expenses, transfers, refunds and adjustments |
 | Plan | Customize category percentages, review allocation donuts and category activity, manage bills and savings goals |
 | Shop | Build checklists, use recorded product observations and manual estimates, and review price coverage and affordability |
+| Price guide | Compare a dated CAC grocery sample, preview/import price CSVs, and optionally look up barcode product details with an offline cache |
 | More | Edit your profile and pay details, manage every account setting (name, type, opening balance, spendable, delete), and expand grouped settings for appearance, insights, reminders, security and data controls |
 | Receipts | Capture or import images, adjust crop/perspective, run bundled OCR, review extracted items and reconcile totals |
 | Reports | Search local records, review merchant/category/monthly summaries, compare date periods and export CSV |
@@ -77,11 +70,11 @@ This pilot is a manual financial tracker. It does not connect to banks, move mon
 
 ### Interface details
 
-The app uses Material calendar date selection, dollar prefixes and grouped currency input, themed navigation, anchored dropdowns, expandable settings and a scrollable money-entry sheet. Home and Plan donuts compare live category usage with allocated targets, showing used / allocated values, remaining amounts and explicit over-target figures. Their solid portions update as records change.
+The app uses Material calendar date selection, dollar prefixes and grouped currency input, themed navigation, anchored dropdowns, expandable settings and a scrollable money-entry sheet. Home and Plan donuts compare live category usage with allocated targets, with two-color usage bars: green Have is the remaining allocation and orange Used is recorded usage. Remaining amounts and explicit over-target figures stay visible. Their solid portions update as records change.
 
 The money-entry form scrolls independently of its sheet. Returning to the top keeps it open; a new deliberate downward pull at the top closes it. The fixed Save action remains reachable with the keyboard open.
 
-Main navigation follows the selected motion preference: Calm, Slide, Expressive or Off. Corner preferences are Square, Soft and Rounded; spacing preferences are Compact and Comfortable. Wider windows use a navigation rail.
+Main navigation follows the selected motion preference: Calm, Slide, Expressive or Off. Corner preferences are Square, Soft and Rounded; spacing preferences are Compact and Comfortable. Wider windows use a scrollable navigation rail with the same saved shortcuts. Choose up to four shortcuts in **More → Navigation**. More remains available for settings and navigation customization. Use the up/down arrows beside selected tabs to save their order, including the position of More; the bottom bar and landscape rail use that same order. **Insights** and **Search** are independent destinations, available as shortcuts rather than inside More.
 
 ### Reliability and responsiveness
 
@@ -90,18 +83,6 @@ The system authentication prompt opens when app authentication is required. If y
 Date pickers disable dates outside the range accepted by the relevant form. Exceeded category limits display **Over by** in the error color, section titles are marked as headings for TalkBack, and reminders use a dedicated status-bar icon. Receipt-photo processing handles memory exhaustion with a readable error, while reminder retries are capped.
 
 Shopping checkbox updates, category-rule edits and statement-mapping updates read their own tables separately from the ledger, avoiding a full ledger reload for those edits. Recurring bill generation looks up existing occurrences once per bill series, and reports/category-limit totals are reused when their underlying data has not changed. These are implementation improvements; no before/after speed benchmark has been recorded.
-
-## Screenshots
-
-Captured from YardMoney 0.4.2 Demo on a Pixel 8 Pro using fictional records and a customized dark theme. Tap a picture to view it at full size.
-
-| Home | Activity | Plan |
-| :---: | :---: | :---: |
-| [<img src="docs/screenshots/home-app-only.png" alt="Home dashboard showing safe-to-spend money and payday guidance" width="240">](docs/screenshots/home-app-only.png) | [<img src="docs/screenshots/activity-app-only.png" alt="Activity screen with record filters, search and totals" width="240">](docs/screenshots/activity-app-only.png) | [<img src="docs/screenshots/plan-app-only.png" alt="Plan screen with needs, wants and savings budget chart" width="240">](docs/screenshots/plan-app-only.png) |
-
-| Shop | Shopping lists | More |
-| :---: | :---: | :---: |
-| [<img src="docs/screenshots/shop-app-only.png" alt="Shop screen with expandable shopping lists and saved items" width="240">](docs/screenshots/shop-app-only.png) | [<img src="docs/screenshots/shopping-lists-app-only.png" alt="Saved demo shopping lists with estimated costs and pickup progress" width="240">](docs/screenshots/shopping-lists-app-only.png) | [<img src="docs/screenshots/more-app-only.png" alt="More screen with appearance, accounts, receipts and security settings" width="240">](docs/screenshots/more-app-only.png) |
 
 ## Install and start
 
@@ -157,11 +138,11 @@ Enter the amount, account and date, then review optional details before saving. 
 
 ### Quick Add and category rules
 
-Tap the **Quick Add** item in the bottom navigation to open Quick Add. Its labeled icon uses the same size and spacing as the other navigation items. Preview chips open field-specific help; edit the fields below them, or choose **More details** to open the full expense form. Type a smart line such as `taxi 600 cash yesterday` or `Hi-Lo 8,450 card yesterday`, using the name of an account you created. Account matching ignores letter case. Amounts can use commas, decimals, a currency prefix or a `k` abbreviation, such as `lunch 1.2k`.
+Open **Quick Add** from your selected shortcuts. A smart line such as “taxi 600 cash yesterday” fills the editable expense fields directly. The info icon explains the syntax. Amount, account and category stay visible; description, date and budget group are under **Optional fields**. The date defaults to today, and a sole account is preselected. Nothing is recorded until **Save expense**. There is no separate details or preview route. Account matching ignores letter case; amounts accept commas, decimals, currency prefixes and a k abbreviation.
 
 The amount, category, account and date suggestions remain editable. Missing or ambiguous values show **Not specified**; choose them before saving. The parser understands today, yesterday, weekdays and day/month dates, and does not accept future transaction dates. Parsing never saves money automatically.
 
-Up to six repeat chips suggest frequent/recent expense combinations from the last 60 days. Tap to prefill an expense or long-press to open detailed editing. Changing a category can offer an **Always use** snackbar action. Accept it to save a merchant rule; manage exact/contains rules and optional account bindings in **More → Category rules**. Rules apply to Quick Add, detailed expense entry, reviewed receipt confirmation, shared/pasted alerts and statement imports. A more specific matching rule takes priority.
+Up to six repeat chips suggest frequent/recent expense combinations from the last 60 days. Tap to prefill an expense. Changing a category can offer an **Always use** snackbar action. Accept it to save a merchant rule; manage exact/contains rules and optional account bindings in **More → Category rules**. Rules apply to Quick Add, detailed expense entry, reviewed receipt confirmation, shared/pasted alerts and statement imports. A more specific matching rule takes priority.
 
 ### Share or paste an alert
 
@@ -189,7 +170,7 @@ CSV import is separate from backup restoration. YardMoney's transaction export i
 
 ### Bills, commitments and savings goals
 
-Add recurring bills and reserve money for upcoming obligations. Partial payments reduce the outstanding commitment as well as the relevant account balance. Review the remaining amount rather than treating a partially paid bill as settled.
+Choose **Plan → Add recurring payment** to set a name, amount, funding account, first due date and due time in Jamaica. Repeat daily, weekly, every two weeks, monthly, quarterly or yearly. Monthly and quarterly payments retain the original day after shorter months; yearly February 29 payments return to that date in leap years. Scheduled times are shown with each due date; notifications continue to use the existing daily bill reminder. Record a payment when it happens to update your account balance. Partial payments reduce the outstanding commitment as well as the relevant account balance. Review the remaining amount rather than treating a partially paid bill as settled.
 
 Recurring bills appear once with the next unpaid date; expand other scheduled dates to review or pay individual occurrences. Repeated saves of one reservation request are protected against duplicate insertion.
 
@@ -213,7 +194,21 @@ Use local insights to search, compare spending periods and inspect category or m
 
 ## Privacy, security and backup
 
-Financial records are held locally. The app manifest explicitly removes the Internet permission in this pilot. This does not establish a blanket zero-telemetry claim for the device, OS or bundled third-party components, nor does it complete a privacy audit.
+Financial records are held locally. Internet permission supports optional, explicit barcode lookups against Open Food Facts. A lookup sends the entered barcode, the app's identifying User-Agent, and country/language parameters; it does not upload financial records, receipts or shopping lists. The provider also receives normal connection metadata such as the device's IP address. Product results are cached on this device. Receipt recognition and the bundled price guide work offline. This does not establish a blanket zero-telemetry claim for the device, OS or bundled third-party components, nor does it complete a privacy audit.
+
+### Shopping reference data
+
+Open **Shop → Price guide & barcode lookup** or use **Browse price guide & barcodes** while editing a list. Prices are estimates and enter a list only after a store observation is selected. They never create a transaction or change safe-to-spend calculations. Different brands, variants and package sizes are kept separate; barcode matches do not automatically acquire a store price.
+
+The bundled dataset contains 30 factual observations for 10 packaged products at Mega Mart (Waterloo Road), General Food Supermarket (Liguanea), and Super Shoppers Fair (Washington Boulevard), transcribed and visually checked against the [CAC September 2–3, 2026 grocery survey](https://www.cac.gov.jm/portal/index.php/special-features/publications/category/21-consumer-alert?download=620:consumer-alert-survey-of-grocery-item-september-2-3-2026). The observation date is recorded as September 3, the end of the survey window. Published prices include tax where applicable. This is a limited Corporate Area sample, not current availability or island-wide coverage. Prices over 30 days old are labelled. CAC is the source, not an endorsement of YardMoney.
+
+Use **Save CSV template** for newer observations. The normalized UTF-8 CSV columns are `product,brand,pack_size,store,area,observed_date,price_jmd,currency,source,source_url`. All fields are required; dates use `yyyy-MM-dd`, currency must be `JMD`, source URLs must use HTTPS, and prices are positive decimal Jamaican dollars with up to two decimal places. Imports are bounded to 1 MB and 3,000 observations, previewed before saving, and stored separately from financial data. Reimporting the same product/brand/pack/store/area/date/source URL replaces that observation; different dates remain in history. Legacy CSVs and PDFs require conversion to this template. The app does not scrape CAC automatically.
+
+**Barcode → Scan barcode** opens the back camera with a guide and optional light. CameraX and the [bundled ML Kit barcode decoder](https://developers.google.com/ml-kit/vision/barcode-scanning/android) read product codes on the device; camera frames are not saved or uploaded. Supported formats are EAN-13, EAN-8, UPC-A, UPC-E (expanded to UPC-A), and valid numeric GTINs in ITF/Code 128. The scanner checks the product number, waits if multiple different codes are visible, and closes after one accepted result. Camera access is requested only when opening the scanner. **Enter barcode instead** remains available if access is denied, the camera is unavailable, or the symbol is damaged.
+
+After a scan, product lookup uses the documented Open Food Facts v3 endpoint with a custom User-Agent and a maximum of 15 online requests per minute in the reference repository. It sends the decoded barcode and retrieves names, brands and package sizes, with no price inference. Saved results work offline; old results are labelled and can be explicitly refreshed. Missing products retain the manual-item path. Open Food Facts data is community supplied, so check the package. Database attribution: **Open Food Facts contributors**, [ODbL and Database Contents License](https://world.openfoodfacts.org/terms-of-use). No product images are downloaded. Consult the provider's API usage registration and current terms before a public rollout.
+
+**Sources → Clear saved reference data** removes imported prices and barcode results while retaining the bundled survey and saved lists. Reference caches are held in the app's private no-backup directory and are not included in portable financial backups. The Sources tab also opens official STATIN, BOJ, NWC and JPS pages; these are reference links, not automatic inflation, exchange-rate or utility-account integrations. Open Prices is linked for exploration; its unverified Jamaican coverage is not used for estimates.
 
 | Protection | Implementation and practical limit |
 | --- | --- |
@@ -376,15 +371,9 @@ For a faster device-only rerun after configuring the environment:
 
 ### Explore with fictional data
 
-Run `./scripts/install-demo.ps1` to build and install **YardMoney Demo**, a separate copy with six months of fictional records. Your normal YardMoney database stays separate. The fixture includes fictional transactions, receipts, goals, bills and shopping lists. See [demo installation](docs/18-demo-data.md) for setup, repeat runs and reset instructions.
+Run `./scripts/install-demo.ps1` to build and install **YardMoney Demo**, a separate copy with six months of fictional records. Your normal YardMoney database stays separate. The fixture includes fictional transactions, receipts, goals, bills and shopping lists. See [demo installation](docs/demo.md) for setup, repeat runs and reset instructions.
 
 ### Evidence and reports
-
-On **6 October 2026**, `:app:assembleDebug :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest` passed for the capture/import source. All **138 host tests passed** (79 core and 59 app tests); lint reported **0 errors and 48 warnings**. Kotlin compilation runs as part of the build.
-
-`:app:connectedDebugAndroidTest -PdeviceTestInstall=true` ran the full suite on a Pixel 8 Pro running Android 17: **105/106 passed**. The failing test expected a negative expense-category split, while the ledger stores positive expense splits and negative account movements. After correcting that expectation and preserving date-format labels in the picker, the focused repository/import UI suite passed **6/6**. That rerun included a new end-to-end CSV-share test covering account/date selection, rotation, explicit import, balance changes and undo. Separate focused capture tests also passed for review, URI validation and retaining an unsaved shared alert behind the lock.
-
-The tests cover an actual-export golden version-3 backup fixture, legacy backup formats, version-5 import metadata round trips, supported database upgrade paths, duplicate handling, atomic rollback and undo. Parser cases cover invalid/ambiguous alerts, quoted CSV fields, date formats, byte/row limits and malformed input. The latest full device suite was not rerun after the final picker correction; release assembly, APK signature/alignment and real-receipt/manual checks were not repeated in this pass.
 
 | Report | Generated location |
 | --- | --- |
@@ -393,7 +382,7 @@ The tests cover an actual-export golden version-3 backup fixture, legacy backup 
 | Device tests | `app/build/reports/androidTests/connected/debug/index.html` |
 | Android lint | `app/build/reports/lint-results-debug.html` |
 
-Reports are generated locally and excluded from Git. Setup is described in [testing setup](docs/14-testing-environment.md). Automated checks do not replace the [manual validation checklist](docs/07-device-validation.md), including real receipts, authentication, notification delivery and additional device configurations.
+Reports are generated locally and excluded from Git. Setup is described in [testing setup](docs/testing.md). Automated checks do not replace the [manual validation checklist](docs/manual-testing.md), including real receipts, authentication, notification delivery and additional device configurations.
 
 ## Architecture and source map
 
@@ -410,7 +399,7 @@ YardMoney/
 │       ├── security/          Private storage and portable backup
 │       └── reminders/         Bill reminder scheduling
 ├── core/                      Money, budget, scheduling, parsing and crypto rules
-├── docs/                      Product, architecture, setup and validation guidance
+├── docs/                      Build, demo and manual test instructions
 ├── scripts/                   Windows SDK bootstrap, demo installation and verification
 ├── tools/                     Dependency and isolated device verification
 ├── gradle/wrapper/            Reproducible Gradle launcher
@@ -429,7 +418,7 @@ The Android source is organized into smaller files:
 - `CategoryRuleModels` and `StatementImportModels` define the new Room data. Rule/import metadata reads have separate conflated invalidation flows combined into `FinanceSnapshot`.
 - `Prefs` centralizes preference names, `JamaicaTime` supplies the Jamaica-time clock, and `UserMessages` maps failures to readable text.
 
-Application ID: `jm.yardmoney`. Current Room schema version: 5; portable backup format: 5, with restore support for formats 1–5. The root project and repository are named `YardMoney`; changing a folder name does not change the Android application ID.
+Application ID: `jm.yardmoney`. Current Room schema version: 6; portable backup format: 6, with restore support for formats 1–6. The root project and repository are named `YardMoney`; changing a folder name does not change the Android application ID.
 
 Navigation uses saveable Compose root destinations and dialogs. A `SaveableStateHolder` retains forms, the selected tab and supported scroll state across app lock/unlock. Back from another root tab returns to Home first, and the manifest opts in to predictive back. The implementation does not currently use Navigation Compose or Navigation 3. The five root destinations are Home, Activity, Plan, Shop and More. `MainActivity` uses `singleTop` and handles supported shares through `onNewIntent`; `LockSession` holds incoming intents until the unlocked app can process them.
 
@@ -487,33 +476,13 @@ Do not commit signing keys, `.env` secrets, machine-specific SDK paths, personal
 
 For a security concern, avoid publishing personal data or exploitable details in a public issue. A dedicated private security-reporting channel has not yet been documented; that is a release-preparation task, not an available support promise.
 
-## Release roadmap
-
-The current focus is validating and refining the local pilot. Public-release work includes:
-
-- Optional account and encrypted cloud backup with ownership checks, deletion and recovery design.
-- A representative Jamaican receipt corpus and measured OCR accuracy.
-- Broader Android/device testing, camera and notification checks, accessibility and lifecycle recovery.
-- Fresh-device backup/restore, database migration and failure-path validation.
-- Production signing, distribution packaging and store preparation.
-- Privacy notice, Data safety disclosures, support process and private vulnerability reporting.
-- Review of operating costs and the final product name/trademark availability.
-
-The current standout-features pass has completed baseline verification and items **1–3**: Quick Add, share/paste capture and statement import. Items **4–19 remain pending**, including shortcuts/widgets, safe-to-spend explanations, pardner/payslip/seasonal/debt tools, price-memory improvements, backup health, privacy masking/timeouts, calendar/recap, expanded layouts, record editing/filters, notification improvements and shopping-list sharing. Foreign-currency support is an optional stretch item.
-
-There are no committed release dates in this repository. Bank linking, remote accounts/cloud sync, ads/analytics, SMS or notification scraping, AI calls and investment tracking are outside this implementation pass.
-
 ## Documentation and references
 
 | Document | Purpose |
 | --- | --- |
-| [Research](docs/01-research.md) | Product and engineering research |
-| [Requirements](docs/02-product.md) | Scope and release sequence |
-| [Architecture proposal](docs/03-architecture.md) | Original proposal; confirm final choices against source |
-| [Design system](docs/04-design.md) | Visual direction and flows |
-| [Assurance](docs/05-assurance.md) | Release checks and acceptance gates |
-| [Device checklist](docs/07-device-validation.md) | Manual checks still to perform |
-| [Testing setup and fixes](docs/14-testing-environment.md) | Latest device-test evidence and Windows setup |
+| [Testing setup](docs/testing.md) | Configure local and device checks |
+| [Manual testing](docs/manual-testing.md) | Camera, recovery, reminders and device checks |
+| [Demo installation](docs/demo.md) | Run with fictional records in a separate app |
 
 For Android tooling, see [Android Studio](https://developer.android.com/studio), [physical-device setup](https://developer.android.com/studio/run/device), [virtual-device setup](https://developer.android.com/studio/run/managing-avds) and [AndroidX Test release notes](https://developer.android.com/jetpack/androidx/releases/test).
 

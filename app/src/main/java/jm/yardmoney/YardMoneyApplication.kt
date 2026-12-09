@@ -30,7 +30,14 @@ class YardMoneyApplication : Application() {
     private fun buildDatabase(): YardDatabase {
         System.loadLibrary("sqlcipher")
         return Room.databaseBuilder(this, YardDatabase::class.java, "yardmoney.db")
-            .addMigrations(YardDatabase.MIGRATION_1_2, YardDatabase.MIGRATION_2_3, YardDatabase.MIGRATION_3_4, YardDatabase.MIGRATION_4_5)
+            .addMigrations(
+                YardDatabase.MIGRATION_1_2,
+                YardDatabase.MIGRATION_2_3,
+                YardDatabase.MIGRATION_3_4,
+                YardDatabase.MIGRATION_4_5,
+                YardDatabase.MIGRATION_5_6,
+                YardDatabase.MIGRATION_6_7,
+            )
             .openHelperFactory(SupportOpenHelperFactory(storage.databasePassphrase()))
             .build()
     }

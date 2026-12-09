@@ -7,12 +7,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import jm.yardmoney.data.Account
+import jm.yardmoney.data.AccountBalance
 import org.junit.*
 import org.junit.Assert.*
 
@@ -45,6 +48,71 @@ class ThemeUiTest {
             }
         }
         edit.commit()
+    }
+
+    @Test
+    fun namedThemesPersistThroughHomeAndPlanAndRenderActivity() {
+        var actualBackground = 0
+        compose.setContent {
+            YardTheme {
+                HomeDesignTheme {
+                    PlanDesignTheme {
+                        val appearance by rememberAppearance()
+                        val color = MaterialTheme.colorScheme.background.toArgb()
+                        SideEffect { actualBackground = color }
+                        Surface {
+                            Column(Modifier.width(390.dp).fillMaxHeight()) {
+                                Text(
+                                    "Activity · ${appearance.mode}",
+                                    Modifier.padding(16.dp),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Box(Modifier.weight(1f)) {
+                                    ActivityPage(
+                                        homeFixture(),
+                                        java.time.LocalDate.of(2026, 10, 16),
+                                        {},
+                                        {},
+                                    )
+                                }
+                                MoneyNavigation(
+                                    "Activity",
+                                    {},
+                                    {},
+                                    tabs = allMoneyDestinations.map { it.label },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for ((name, preset) in themePresets) {
+            compose.runOnIdle {
+                prefs.edit().putString("theme", name).putBoolean("dynamic", false).commit()
+            }
+            compose.onNodeWithText("Activity · $name").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(preset.background.toInt(), actualBackground) }
+            compose.mainClock.advanceTimeBy(500)
+            compose.waitForIdle()
+            val dir =
+                java.io
+                    .File(
+                        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+                            ?: InstrumentationRegistry.getInstrumentation()
+                                .targetContext
+                                .getExternalFilesDir(null)!!
+                                .absolutePath,
+                        "navigation-themes",
+                    )
+                    .apply { mkdirs() }
+            java.io.File(dir, name.replace(" ", "-") + ".png").outputStream().use {
+                InstrumentationRegistry.getInstrumentation()
+                    .uiAutomation
+                    .takeScreenshot()
+                    .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
     }
 
     @Test
@@ -85,6 +153,67 @@ class ThemeUiTest {
             .performScrollTo()
             .performClick()
         compose.onNode(isToggleable()).assertIsOn()
+    }
+
+    @Test
+    fun headingActionAndLongAccountRemainReachableAtDoubleTextSize() {
+        prefs.edit().putString("theme", "Light").putBoolean("dynamic", false).commit()
+        var opened = false
+        compose.setContent {
+            YardTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    Surface {
+                        Column(
+                            Modifier.width(320.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            SectionHeading(
+                                "Bills and protected money",
+                                subtitle = "Your upcoming payments",
+                                action = {
+                                    TextButton(onClick = { opened = true }) {
+                                        Text("View all bills")
+                                    }
+                                },
+                            )
+                            AccountTile(
+                                AccountBalance(
+                                    Account(
+                                        "large-text",
+                                        "Household and everyday spending account",
+                                        "CURRENT",
+                                        0L,
+                                        true,
+                                    ),
+                                    12345678900L,
+                                ),
+                                Modifier.fillMaxWidth(),
+                            ) {
+                                opened = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("View all bills").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(opened)
+            opened = false
+        }
+        compose.onNodeWithText("Included in safe to spend").performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithText("Household and everyday spending account")
+            .performScrollTo()
+            .performClick()
+        compose.runOnIdle { assertTrue(opened) }
+        val title =
+            compose.onNodeWithText("Bills and protected money").fetchSemanticsNode().boundsInRoot
+        val action = compose.onNodeWithText("View all bills").fetchSemanticsNode().boundsInRoot
+        assertTrue("Action should not squeeze the large heading", action.top >= title.bottom)
     }
 
     @Test

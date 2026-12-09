@@ -26,6 +26,8 @@ import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+internal val LocalEditHeaderHeight = staticCompositionLocalOf { 112.dp }
+
 internal val LocalEditDismiss = staticCompositionLocalOf<() -> Unit> { {} }
 
 // Material3 1.4.0 (2025-09-24) is the app's locked, maintained Material version.
@@ -92,8 +94,14 @@ internal fun StagedEditSheet(
                 val sheetHeight = maxHeight
                 val density = LocalDensity.current
                 val height = with(density) { sheetHeight.toPx() }
+                val compactHeader = maxWidth > maxHeight
                 val headerHeight =
-                    minOf(sheetHeight * .4f, 112.dp * density.fontScale.coerceAtLeast(1f))
+                    if (compactHeader) minOf(sheetHeight * .4f, 56.dp)
+                    else
+                        minOf(
+                            sheetHeight * .4f,
+                            LocalEditHeaderHeight.current * density.fontScale.coerceAtLeast(1f),
+                        )
                 val peek = with(density) { headerHeight.toPx() }
                 val anchors =
                     remember(height, peek) {
@@ -270,14 +278,15 @@ internal fun StagedEditSheet(
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box(
-                                Modifier.padding(top = 8.dp)
-                                    .size(40.dp, 4.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.onSurfaceVariant,
-                                        MaterialTheme.shapes.small,
-                                    )
-                            )
+                            if (!compactHeader)
+                                Box(
+                                    Modifier.padding(top = 8.dp)
+                                        .size(40.dp, 4.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.onSurfaceVariant,
+                                            MaterialTheme.shapes.small,
+                                        )
+                                )
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -290,13 +299,15 @@ internal fun StagedEditSheet(
                                         overflow =
                                             androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        keyValue,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow =
-                                            androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    )
+                                    if (!compactHeader && keyValue.isNotBlank())
+                                        Text(
+                                            keyValue,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow =
+                                                androidx.compose.ui.text.style.TextOverflow
+                                                    .Ellipsis,
+                                        )
                                 }
                                 IconButton(
                                     onClick = ::dismiss,
@@ -324,7 +335,10 @@ internal fun StagedEditSheet(
                                         if (scrollContent) Modifier.verticalScroll(scroll)
                                         else Modifier
                                     )
-                                    .padding(24.dp),
+                                    .padding(
+                                        horizontal = if (compactHeader) 16.dp else 24.dp,
+                                        vertical = if (compactHeader) 8.dp else 24.dp,
+                                    ),
                                 verticalArrangement =
                                     Arrangement.spacedBy(LocalLayoutSpacing.current),
                                 content = content,
@@ -381,7 +395,10 @@ internal fun MoneyEntrySheet(
                 enabled = !busy && canSave,
                 modifier =
                     Modifier.fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                        .padding(
+                            horizontal = 24.dp,
+                            vertical = if (compactWindow()) 4.dp else 12.dp,
+                        )
                         .heightIn(min = 48.dp),
             ) {
                 Text(if (busy) "Saving…" else action)
