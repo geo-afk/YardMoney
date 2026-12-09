@@ -108,7 +108,7 @@ class EndToEndQualityTest {
             compose.onNodeWithContentDescription(destination).performClick().assertIsSelected()
         }
         compose.onNodeWithContentDescription("Account details").performClick()
-        compose.onNodeWithContentDescription("Add account").performClick()
+        compose.onNodeWithText("Add account").performScrollTo().performClick()
         field("Name").performTextInput("Savings 🏦")
         field("Opening balance (J$)").performTextReplacement("0")
         closeSoftKeyboard()
