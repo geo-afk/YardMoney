@@ -126,4 +126,11 @@ class ChartMathTest {
         assertNull(ChartMath.average(emptyList()))
         assertEquals(200L, ChartMath.average(listOf(100, 300)))
     }
+
+    @Test
+    fun percentRoundsAndClamps() {
+        assertEquals("42%", ChartMath.percent(417, 1000))
+        assertEquals("100%", ChartMath.percent(5, 4))
+        assertEquals("0%", ChartMath.percent(5, 0))
+    }
 }

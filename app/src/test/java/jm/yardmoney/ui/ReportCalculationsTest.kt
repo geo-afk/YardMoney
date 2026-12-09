@@ -15,8 +15,13 @@ import org.junit.Test
  */
 class ReportCalculationsTest {
     private val today = LocalDate.of(2026, 10, 5)
-    private val categories = listOf("Groceries", "groceries", "Transport", "Dining", "Bills", "Fun")
-    private val merchants = listOf("Hi-Lo", "Hi-Lo", "Digicel", "", "Shell", "Hi-Lo ")
+    // More than eight distinct names each, so any top-eight cut would change the result.
+    private val categories =
+        listOf("Groceries", "groceries", "Transport", "Dining", "Bills", "Fun", "Health",
+            "School", "Church", "Gifts", "Phone", "Rent")
+    private val merchants =
+        listOf("Hi-Lo", "Hi-Lo", "Digicel", "", "Shell", "Hi-Lo ", "Flow", "JPS", "NWC",
+            "Megamart", "Juici", "Total", "PriceSmart")
     private val buckets = listOf("NEEDS", "WANTS", "SAVINGS")
     private val kinds =
         listOf("EXPENSE", "EXPENSE", "EXPENSE", "REFUND", "INCOME", "TRANSFER", "ADJUSTMENT")
@@ -102,7 +107,8 @@ class ReportCalculationsTest {
         )
     }
 
-    // ---- oracle: the original FinancialCharts arithmetic, verbatim --------------------------
+    // ---- oracle: the original FinancialCharts arithmetic, verbatim except that the top-eight
+    // cut is gone: Insights now folds the tail into "Other" itself, so it needs every row. -----
     private fun legacySummary(data: FinanceSnapshot, today: LocalDate): FinancialSummary {
         val p = data.ledger.profile!!
         val transactions =
@@ -123,7 +129,6 @@ class ReportCalculationsTest {
                 .groupBy { it.category }
                 .map { (label, rows) -> label to Money.sum(rows.map { it.amountMinor }) }
                 .sortedByDescending { it.second }
-                .take(8)
         val merchants =
             transactions
                 .filter { it.kind in listOf("EXPENSE", "REFUND") }
@@ -140,7 +145,6 @@ class ReportCalculationsTest {
                         )
                 }
                 .sortedByDescending { it.second }
-                .take(8)
         val month = YearMonth.from(today)
         val months =
             (5 downTo 0).map { ago ->
@@ -229,5 +233,21 @@ class ReportCalculationsTest {
         assertEquals(6, summary.months.size)
         assertEquals("2026-10", summary.months.last().first)
         assertEquals(true, summary.categories.isEmpty() && summary.merchants.isEmpty())
+    }
+
+    @Test
+    fun periodInsightsAgreeWithTheSummary() {
+        for (seed in 1L..100L) {
+            val data = ledger(seed)
+            val summary = financialSummary(data, today)!!
+            val period = periodInsights(data, today)!!
+            // Same months, same totals, now as bars with their record counts.
+            assertEquals("seed $seed", summary.months.map { it.second }, period.months.map { it.amount })
+            assertEquals("seed $seed", summary.months.map { it.first }, period.months.map { it.start.toString().take(7) })
+            assertEquals("seed $seed", today, period.months.last().end)
+            assertEquals("seed $seed", 3, period.groups.size)
+        }
+        val empty = ledger(1).let { it.copy(ledger = it.ledger.copy(profile = null)) }
+        assertEquals(null, periodInsights(empty, today))
     }
 }
