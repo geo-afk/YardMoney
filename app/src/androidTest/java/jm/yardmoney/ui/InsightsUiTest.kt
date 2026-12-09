@@ -89,7 +89,7 @@ class InsightsUiTest {
         show(large = true)
         compose.onNodeWithText("This pay period").assertIsDisplayed()
         shot("insights-large-top")
-        compose.onNodeWithText("Where it went").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("By merchant").performScrollTo().assertIsDisplayed()
         shot("insights-large-where")
         compose.onNodeWithTag("Period bars").performScrollTo().assertIsDisplayed()
         shot("insights-large-months")

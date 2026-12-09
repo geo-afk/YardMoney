@@ -29,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import jm.yardmoney.core.Money
 import jm.yardmoney.ui.LocalMotion
 import jm.yardmoney.ui.designDate
@@ -186,6 +188,8 @@ internal fun PeriodBars(
     select: ((Int?) -> Unit)? = null,
     height: Dp = 140.dp,
     noun: String = "spent",
+    /** Name bars and axis ends by month ("October 2026", "Oct") instead of by date. */
+    monthly: Boolean = false,
 ) {
     if (bins.isEmpty()) return
     val grow = rememberGrowth(bins)
@@ -206,7 +210,8 @@ internal fun PeriodBars(
         latestSelect?.invoke(index)
     }
     fun label(bin: PeriodBin) =
-        if (bin.start == bin.end) designDate(bin.start)
+        if (monthly) bin.start.format(DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH))
+        else if (bin.start == bin.end) designDate(bin.start)
         else "${designDate(bin.start)} to ${designDate(bin.end)}"
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val focus = selected?.let { bins.getOrNull(it) }
@@ -295,14 +300,16 @@ internal fun PeriodBars(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ChartNote(designDate(bins.first().start))
-            if (bins.size > 1) ChartNote(designDate(bins.last().end))
+            val month = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+            ChartNote(if (monthly) bins.first().start.format(month) else designDate(bins.first().start))
+            if (bins.size > 1)
+                ChartNote(if (monthly) bins.last().start.format(month) else designDate(bins.last().end))
         }
     }
 }
 
 /**
- * Largest first, one colour, amount and share at the end of each bar. Past five rows the tail
+ * Largest first, one colour, each bar as long as its share of the whole. Past five rows the tail
  * folds into "Other" until "Show all" is chosen.
  */
 @Composable
@@ -323,8 +330,6 @@ internal fun RankedBars(
     val folded = !all && sorted.size > keep
     val rows = if (all) sorted else ChartMath.ranked(sorted, keep)
     val total = Money.sum(sorted.map { it.second })
-    // Scale against the longest row shown, which can be the folded tail.
-    val max = rows.maxOf { it.second }
     val grow = rememberGrowth(sorted)
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val stacked = LocalDensity.current.fontScale > LargeText
@@ -358,7 +363,8 @@ internal fun RankedBars(
                     drawRect(track)
                     drawRect(
                         if (isFold) color.copy(alpha = .5f) else color,
-                        size = Size(size.width * ChartMath.fraction(amount, max) * grow, size.height),
+                        // Each bar is its share of the whole, matching the percentage beside it.
+                        size = Size(size.width * ChartMath.fraction(amount, total) * grow, size.height),
                     )
                 }
             }
@@ -400,18 +406,13 @@ internal fun StatTile(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                Money.format(valueMinor),
-                Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            if (trend.size >= 2) {
-                Spacer(Modifier.width(12.dp))
-                Sparkline(trend, color, Modifier.width(72.dp).height(28.dp))
-            }
-        }
+        // The trend sits under the figure so the amount never has to wrap to make room for it.
+        Text(
+            Money.format(valueMinor),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        if (trend.size >= 2) Sparkline(trend, color, Modifier.width(72.dp).height(24.dp))
         if (comparison != null) ChartNote(comparison)
     }
 }

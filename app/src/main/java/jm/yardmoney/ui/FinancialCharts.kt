@@ -124,6 +124,7 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
             typicalMinor = typical,
             selected = selected,
             select = { selected = it },
+            monthly = true,
         )
         ChartNote("Recorded spending only, so a month with no records shows as empty.")
     }
