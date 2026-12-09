@@ -82,18 +82,23 @@ class ActivityPlanDesignUiTest {
     fun activityFiltersSearchDatesAndMoreRecords() {
         var route = ""
         show("Activity", open = { route = it })
-        compose.onNodeWithTag("Activity line graph").assertIsDisplayed()
+        compose.onNodeWithTag("Period bars").assertIsDisplayed()
         shot("activity-top")
         compose.onNodeWithText("Show 3 more").performScrollTo().performClick()
         compose.onNodeWithText("Bus fare").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Partial phone payment").performScrollTo().performClick()
         assertEquals("editTx:phone-tx", route)
         shot("activity-records")
-        compose.onNodeWithTag("Activity date filters").performScrollTo().performScrollToIndex(0)
-        compose.onNodeWithText("All dates").performClick()
         compose.onNodeWithText("11 records · J$21,370").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("Activity date filters").performScrollTo().performScrollToIndex(6)
-        compose.onNodeWithText("Oct 15 to 16").performClick()
+        // Choosing a bar filters the list to its dates; "All dates" clears it again.
+        compose
+            .onNodeWithTag("Period bars")
+            .performScrollTo()
+            .performCustomAccessibilityActionWithLabel("Show Oct 15")
+        compose.onNodeWithText("Showing Oct 15").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("All dates").performClick()
+        compose.onNodeWithText("Showing Oct 15").assertDoesNotExist()
+        compose.onNodeWithText("11 records · J$21,370").performScrollTo().assertIsDisplayed()
         compose
             .onNodeWithText("Search transactions")
             .performScrollTo()
@@ -137,10 +142,8 @@ class ActivityPlanDesignUiTest {
     @Test
     fun activityAtDoubleTextSize() {
         show("Activity", large = true)
-        compose.onNodeWithText("Scale up to J$6,500").performScrollTo().assertIsDisplayed()
-        val lowerLabel = compose.onNodeWithText("J$0").getUnclippedBoundsInRoot()
-        val upperLabel = compose.onNodeWithText("Scale up to J$6,500").getUnclippedBoundsInRoot()
-        assertTrue("Chart axis labels must not overlap", lowerLabel.bottom <= upperLabel.top)
+        compose.onNodeWithText("Scale to", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("Period bars").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Search transactions").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Expense records").performScrollTo().assertIsDisplayed()
         shot("activity-large-text")

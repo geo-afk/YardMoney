@@ -82,6 +82,14 @@ class ChartMathTest {
         assertEquals(start.plusDays(59), weekly.last().end)
         assertEquals(10L, weekly.last().amount)
 
+        val monthly =
+            ChartMath.periodBins(start, LocalDate.of(2027, 6, 2), listOf(LocalDate.of(2027, 2, 14) to 7L))
+        assertEquals(9, monthly.size) // Oct 3–31, Nov … May, Jun 1–2
+        assertEquals(LocalDate.of(2026, 10, 31), monthly.first().end)
+        assertEquals(LocalDate.of(2027, 2, 1), monthly[4].start)
+        assertEquals(7L, monthly[4].amount)
+        assertEquals(LocalDate.of(2027, 6, 2), monthly.last().end)
+
         assertTrue(ChartMath.periodBins(start, start.minusDays(1), emptyList()).isEmpty())
     }
 

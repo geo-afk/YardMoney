@@ -60,9 +60,10 @@ internal object ChartMath {
     }
 
     /**
-     * Evenly spaced time bins from [start] to [end]: one per day up to 31 days, otherwise one
-     * per week (the last may be shorter). Amounts on the same day add up; dates outside the
-     * window are ignored.
+     * Time bins from [start] to [end]: one per day up to 31 days, one per week up to 26 weeks
+     * (the last may be shorter), and one per calendar month beyond that, so a bar chart never
+     * needs more than about 31 bars on a phone. Amounts on the same day add up; dates outside
+     * the window are ignored.
      */
     fun periodBins(
         start: LocalDate,
@@ -73,9 +74,15 @@ internal object ChartMath {
         val days = ChronoUnit.DAYS.between(start, end) + 1
         val width = if (days <= 31) 1L else 7L
         val bins = mutableListOf<PeriodBin>()
+        val monthly = days > 26 * 7
         var from = start
         while (!from.isAfter(end)) {
-            val to = minOf(from.plusDays(width - 1), end)
+            val to =
+                minOf(
+                    if (monthly) from.withDayOfMonth(from.lengthOfMonth())
+                    else from.plusDays(width - 1),
+                    end,
+                )
             val inside = entries.filter { (date, _) -> !date.isBefore(from) && !date.isAfter(to) }
             bins += PeriodBin(from, to, Money.sum(inside.map { it.second }), inside.size)
             from = to.plusDays(1)

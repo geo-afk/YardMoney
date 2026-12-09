@@ -1,6 +1,5 @@
 package jm.yardmoney.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,10 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -34,6 +29,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import jm.yardmoney.core.Money
+import jm.yardmoney.ui.charts.ChartMath
+import jm.yardmoney.ui.charts.ChartNote
+import jm.yardmoney.ui.charts.PeriodBars
 import jm.yardmoney.data.*
 
 @Composable
@@ -48,7 +46,7 @@ internal fun ActivityPage(
     var kind by rememberSaveable { mutableStateOf("EXPENSE") }
     var range by rememberSaveable { mutableStateOf("PERIOD") }
     var query by rememberSaveable { mutableStateOf("") }
-    var selectedDate by rememberSaveable(kind, range) { mutableStateOf("LATEST") }
+    var selectedDate by rememberSaveable(kind, range) { mutableStateOf("ALL") }
     var shown by rememberSaveable(kind, range, query, selectedDate) { mutableIntStateOf(3) }
     var datesOpen by rememberSaveable { mutableStateOf(false) }
     var receiptsOpen by rememberSaveable { mutableStateOf(false) }
@@ -68,13 +66,38 @@ internal fun ActivityPage(
             "SIX_MONTHS" -> today.withDayOfMonth(1).minusMonths(5)
             else -> typed.minOfOrNull { LocalDate.parse(it.date) } ?: today
         }
-    val bins = remember(records, firstDate, today) { activityBins(records, firstDate, today) }
-    val selected =
-        when (selectedDate) {
-            "ALL" -> null
-            "LATEST" -> bins.lastOrNull { it.count > 0 } ?: bins.lastOrNull()
-            else -> bins.firstOrNull { it.start.toString() == selectedDate }
+    val bins =
+        remember(records, firstDate, today) {
+            ChartMath.periodBins(
+                firstDate,
+                today,
+                records.map { LocalDate.parse(it.date) to it.amountMinor },
+            )
         }
+    // The same span just before this one, binned the same way, gives the "typical" line and
+    // the comparison sentence. "All recorded dates" has nothing before it, so neither shows.
+    val previous =
+        remember(data.ledger.transactions, kind, range, firstDate, today, query) {
+            if (range == "ALL") null
+            else {
+                val days = java.time.temporal.ChronoUnit.DAYS.between(firstDate, today) + 1
+                val from = firstDate.minusDays(days)
+                val to = firstDate.minusDays(1)
+                val rows =
+                    data.ledger.transactions.filter {
+                        it.kind == kind &&
+                            it.date >= from.toString() &&
+                            it.date <= to.toString() &&
+                            (it.description + " " + it.category + " " + it.date)
+                                .contains(query.trim(), true)
+                    }
+                if (rows.isEmpty()) null
+                else ChartMath.periodBins(from, to, rows.map { LocalDate.parse(it.date) to it.amountMinor })
+            }
+        }
+    val typical = previous?.let { ChartMath.average(it.map { bin -> bin.amount }) }
+    val selectedIndex = bins.indexOfFirst { it.start.toString() == selectedDate }.takeIf { it >= 0 }
+    val selected = selectedIndex?.let { bins[it] }
     val visible =
         if (selected == null) records
         else
@@ -124,12 +147,30 @@ internal fun ActivityPage(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            ChartMath.comparison(
+                    Money.sum(records.map { it.amountMinor }),
+                    previous?.let { Money.sum(it.map { bin -> bin.amount }) },
+                    "the ${java.time.temporal.ChronoUnit.DAYS.between(firstDate, today) + 1} days before",
+                )
+                ?.let { ChartNote(it) }
             if (records.isEmpty())
                 Text(
                     "No ${label.lowercase()} in this date range.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-            else DesignActivityChart(bins)
+            else
+                PeriodBars(
+                    bins,
+                    MaterialTheme.colorScheme.primary,
+                    typicalMinor = typical,
+                    selected = selectedIndex,
+                    select = { index ->
+                        selectedDate = index?.let { bins[it].start.toString() } ?: "ALL"
+                    },
+                    noun = label.lowercase(),
+                )
+            if (records.isNotEmpty() && selected == null)
+                ChartNote("Tap a bar to see only those dates.")
         }
         OutlinedTextField(
             query,
@@ -149,29 +190,21 @@ internal fun ActivityPage(
                     unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
         )
-        LazyRow(
-            modifier = Modifier.testTag("Activity date filters"),
-            state =
-                rememberLazyListState(
-                    initialFirstVisibleItemIndex = selected?.let { bins.indexOf(it) + 1 } ?: 0
-                ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item { DesignChip("All dates", selected == null, { selectedDate = "ALL" }) }
-            items(bins, key = { it.start.toString() }) { bin ->
-                DesignChip(
-                    if (bin.start == bin.end) designDate(bin.start)
-                    else
-                        "${designDate(bin.start)} to ${if (bin.start.month == bin.end.month) bin.end.dayOfMonth else designDate(bin.end)}",
-                    selected?.start == bin.start,
-                    { selectedDate = bin.start.toString() },
-                    Modifier.semantics {
-                        contentDescription =
-                            "${designDate(bin.start)} to ${designDate(bin.end)}: ${Money.format(bin.amount)}, ${bin.count} records"
-                    },
+        if (selected != null)
+            Row(
+                Modifier.fillMaxWidth().testTag("Activity date filters"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Showing " +
+                        if (selected.start == selected.end) designDate(selected.start)
+                        else "${designDate(selected.start)} to ${designDate(selected.end)}",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
                 )
+                DesignChip("All dates", false, { selectedDate = "ALL" })
             }
-        }
         HomeSectionTitle(
             when (kind) {
                 "EXPENSE" -> "Expense records"
@@ -277,71 +310,6 @@ internal fun DesignChip(
 
 internal fun designDate(date: LocalDate, year: Boolean = false): String =
     date.format(DateTimeFormatter.ofPattern(if (year) "MMM d, uuuu" else "MMM d", Locale.ENGLISH))
-
-@Composable
-private fun DesignActivityChart(bins: List<ActivityBin>) {
-    if (bins.isEmpty()) return
-    val high = bins.maxOf { it.amount }.coerceAtLeast(0)
-    val low = bins.minOf { it.amount }.coerceAtMost(0)
-    val color = MaterialTheme.colorScheme.primary
-    val span = (high.toDouble() - low.toDouble()).coerceAtLeast(1.0)
-    Canvas(
-        Modifier.fillMaxWidth().height(130.dp).testTag("Activity line graph").semantics {
-            contentDescription =
-                "Activity line graph. " +
-                    bins.joinToString(". ") {
-                        "${designDate(it.start)} to ${designDate(it.end)}: ${Money.format(it.amount)}, ${it.count} records"
-                    }
-        }
-    ) {
-        val pad = 8.dp.toPx()
-        val height = size.height - 2 * pad
-        val zero = pad + (high.toDouble() / span).toFloat() * height
-        val points = bins.mapIndexed { i, bin ->
-            Offset(
-                if (bins.size == 1) size.width / 2
-                else pad + (size.width - 2 * pad) * i / (bins.size - 1),
-                pad + ((high.toDouble() - bin.amount.toDouble()) / span).toFloat() * height,
-            )
-        }
-        val area =
-            Path().apply {
-                moveTo(points.first().x, zero)
-                points.forEach { lineTo(it.x, it.y) }
-                lineTo(points.last().x, zero)
-                close()
-            }
-        drawPath(area, color.copy(alpha = .13f))
-        points.zipWithNext().forEach { (a, b) ->
-            drawLine(color, a, b, 3.dp.toPx(), StrokeCap.Round)
-        }
-        if (low < 0)
-            drawLine(
-                color.copy(alpha = .3f),
-                Offset(pad, zero),
-                Offset(size.width - pad, zero),
-                1.dp.toPx(),
-            )
-        drawCircle(color, 6.dp.toPx(), points.last())
-    }
-    val labels: @Composable () -> Unit = {
-        Text(
-            Money.format(low),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            "Scale up to ${Money.format(high)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    if (LocalDensity.current.fontScale > 1.4f)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            labels()
-        }
-    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { labels() }
-}
 
 /** Drag to reveal choices without changing the current filter; tap to select. */
 @Composable

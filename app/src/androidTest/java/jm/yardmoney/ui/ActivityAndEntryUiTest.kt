@@ -150,7 +150,7 @@ class ActivityAndEntryUiTest {
         compose.onNodeWithText("Transfer record").assertDoesNotExist()
         compose.onNodeWithText("Correction record").assertExists()
         compose
-            .onNodeWithTag("Activity line graph")
+            .onNodeWithTag("Period bars")
             .assert(hasContentDescription("J$-2.50", substring = true))
         chooseType("Income")
         compose.onNodeWithText("No income in this date range.").assertExists()
