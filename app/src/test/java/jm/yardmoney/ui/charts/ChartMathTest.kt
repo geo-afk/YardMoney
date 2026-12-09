@@ -15,6 +15,7 @@ class ChartMathTest {
         assertEquals(200_000L, ChartMath.niceMax(167_000))
         assertEquals(500_000L, ChartMath.niceMax(200_001))
         assertEquals(1_000_000L, ChartMath.niceMax(500_001))
+        assertTrue(ChartMath.niceMax(Long.MAX_VALUE - 1) > 0) // no overflow
     }
 
     @Test
@@ -26,6 +27,7 @@ class ChartMathTest {
         assertEquals(.5f, ChartMath.paceFraction(start, end, LocalDate.of(2026, 10, 5)), 1e-6f)
         assertEquals(1f, ChartMath.paceFraction(start, end, end.plusDays(3)), 0f)
         assertEquals(1f, ChartMath.paceFraction(start, start, start), 0f)
+        assertEquals(0f, ChartMath.paceFraction(end, end, start), 0f) // a future one-day period
     }
 
     @Test
@@ -45,6 +47,11 @@ class ChartMathTest {
         val noBudget = ChartMath.meter(0, 500, 0)
         assertEquals(1f, noBudget.spentFraction, 0f)
         assertEquals(500L, noBudget.overMinor)
+
+        val committedOnly = ChartMath.meter(0, 0, 300)
+        assertEquals(1f, committedOnly.committedFraction, 0f)
+        assertEquals(300L, committedOnly.overMinor)
+        assertEquals(-300L, committedOnly.leftMinor)
     }
 
     @Test
@@ -54,6 +61,10 @@ class ChartMathTest {
         assertEquals(listOf("C8", "C7", "C6", "C5", "C4", ChartMath.OTHER), ranked.map { it.first })
         assertEquals(600L, ranked.last().second) // 300 + 200 + 100
         assertEquals(3, ChartMath.ranked(values.take(3)).size)
+
+        val withRealOther = listOf("Other" to 900L) + values
+        assertEquals("Everything else", ChartMath.ranked(withRealOther, top = 2).last().first)
+        assertEquals(listOf("C8", ChartMath.OTHER), ChartMath.ranked(values, top = -3).map { it.first })
     }
 
     @Test
