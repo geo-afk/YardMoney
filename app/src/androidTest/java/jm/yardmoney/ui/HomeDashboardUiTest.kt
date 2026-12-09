@@ -109,7 +109,7 @@ class HomeDashboardUiTest {
         show(fontScale = 2f, width = 320)
         compose.onNodeWithText("Transfer").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Where it stands").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Savings", useUnmergedNode = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Savings", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         screenshot("home-large-text-budget")
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("See all activity").performScrollTo().assertIsDisplayed()
