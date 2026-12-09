@@ -20,7 +20,7 @@ class NavigationCustomizationUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun allDestinationsCanBePinnedAndReachedBySwiping() {
+    fun pinnedDestinationsAreCappedAtFiveAndAllFitOnScreen() {
         val prefs = InstrumentationRegistry.getInstrumentation().targetContext.navigationPrefs()
         val original = prefs.getString(Prefs.NAV_TABS, null)
         prefs
@@ -42,12 +42,13 @@ class NavigationCustomizationUiTest {
                 }
             }
             assertEquals(
-                allMoneyDestinations.size,
-                navigationTabs(prefs.getString(Prefs.NAV_TABS, null)).size,
+                listOf("Home", "Activity", "Plan", "Shop", "More"),
+                navigationTabs(prefs.getString(Prefs.NAV_TABS, null)),
             )
-            compose.onNodeWithContentDescription("Search").performScrollTo().performClick()
-            assertEquals("Search", selected)
-            compose.onNodeWithContentDescription("Home").performScrollTo().performClick()
+            // No scrolling: every pinned tab is already on screen.
+            compose.onNodeWithContentDescription("Shop").assertIsDisplayed().performClick()
+            assertEquals("Shop", selected)
+            compose.onNodeWithContentDescription("Home").assertIsDisplayed().performClick()
             assertEquals("Home", selected)
         } finally {
             prefs

@@ -257,14 +257,18 @@ internal fun DashboardPage(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(2.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                // Each date keeps its own half, so at large text they wrap instead of colliding.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         homeDate(profile.periodStart),
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
                         "Payday · ${homeDate(profile.nextPayday)}",
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.End,
                     )
                 }
                 val periodDays =
@@ -290,28 +294,28 @@ internal fun DashboardPage(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            HomeAction(
-                "Expense",
-                Icons.Default.Add,
-                MaterialTheme.colorScheme.primary,
-                Modifier.weight(1f),
-            ) {
-                open("transaction")
-            }
-            HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, Modifier.weight(1f)) {
-                open("cashOut")
-            }
-            HomeAction(
-                "Receipt",
-                Icons.AutoMirrored.Filled.ReceiptLong,
-                HomeBlue,
-                Modifier.weight(1f),
-            ) {
-                open("scan")
-            }
-            HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, Modifier.weight(1f)) {
-                open("transfer")
+        // Four across normally; two by two at large text, so no label breaks mid-word.
+        val actions: List<@Composable (Modifier) -> Unit> =
+            listOf(
+                { m ->
+                    HomeAction("Expense", Icons.Default.Add, MaterialTheme.colorScheme.primary, m) {
+                        open("transaction")
+                    }
+                },
+                { m -> HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, m) { open("cashOut") } },
+                { m ->
+                    HomeAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, HomeBlue, m) {
+                        open("scan")
+                    }
+                },
+                { m -> HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, m) { open("transfer") } },
+            )
+        val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(perRow).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { it(Modifier.weight(1f)) }
+                }
             }
         }
         if (recentExpenses.isNotEmpty())

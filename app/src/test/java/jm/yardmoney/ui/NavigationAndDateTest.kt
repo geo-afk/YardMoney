@@ -19,7 +19,15 @@ class NavigationAndDateTest {
             listOf("Search", "Insights", "More"),
             navigationTabs("Search|unknown|Search|Insights"),
         )
-        assertEquals(6, navigationTabs("Home|Activity|Plan|More|Search|Insights").size)
+        // Capped at five, keeping More even when it was saved last.
+        assertEquals(
+            listOf("Home", "Activity", "Plan", "More", "Search"),
+            navigationTabs("Home|Activity|Plan|More|Search|Insights"),
+        )
+        assertEquals(
+            listOf("Home", "Activity", "Plan", "Shop", "More"),
+            navigationTabs("Home|Activity|Plan|Shop|Insights|Search"),
+        )
     }
 
     @Test

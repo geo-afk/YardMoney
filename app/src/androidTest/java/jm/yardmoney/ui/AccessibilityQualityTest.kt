@@ -68,7 +68,8 @@ class AccessibilityQualityTest {
         }
         compose.enableAccessibilityChecks()
         compose.onRoot().tryPerformAccessibilityChecks()
-        for (label in listOf("Home", "Activity", "Plan", "Shop", "More")) {
+        // Every default destination stays on screen and reachable, even at 2x text on 320dp.
+        for (label in defaultNavigationTabs - "Quick Add") {
             compose
                 .onNodeWithContentDescription(label)
                 .assertWidthIsAtLeast(48.dp)
