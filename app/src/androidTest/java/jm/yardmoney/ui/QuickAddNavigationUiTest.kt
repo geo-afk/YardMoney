@@ -110,8 +110,13 @@ class QuickAddNavigationUiTest {
                             }
                             else -> {
                                 compose.onNodeWithText("Record money").assertIsDisplayed()
-                                compose.onNodeWithText(label).assertIsSelected()
-                                // Home has an "Expense" action too; check the editor's type choice.
+                                // Home has Expense and Transfer actions too; check the editor's type choices.
+                                compose
+                                    .onNode(
+                                        hasText(label) and
+                                            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+                                    )
+                                    .assertIsSelected()
                                 compose
                                     .onNode(
                                         hasText("Expense") and

@@ -57,7 +57,7 @@ class EndToEndQualityTest {
         awaitText("Wah gwaan") // Home's greeting
         compose.waitUntil(10000) { !appModelBusy() }
         assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
-        compose.onNodeWithText("Add expense").performScrollTo().performClick()
+        compose.onNodeWithText("Expense").performScrollTo().performClick() // Home quick action
         awaitText("Save expense")
         field("Amount (J$)").performScrollTo().performTextInput("garbage")
         compose.onNodeWithText("Save expense").assertIsNotEnabled()
