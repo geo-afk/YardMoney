@@ -31,12 +31,14 @@ internal fun ReportsPanel(model: AppModel, data: FinanceSnapshot) {
             )
         }
     val max = totals.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val groupColors = chartColors()
     listOf("Needs", "Wants", "Savings spending").forEachIndexed { i, label ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AmountRow(label, totals[i])
             LinearProgressIndicator(
                 progress = { (totals[i].toDouble() / max).toFloat().coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
+                color = groupColors[i],
             )
         }
     }
