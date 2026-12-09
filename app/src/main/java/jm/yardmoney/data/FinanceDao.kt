@@ -49,6 +49,18 @@ interface FinanceDao {
 
     @Insert suspend fun insert(account: Account)
 
+    @Query("SELECT COUNT(*) FROM entries WHERE accountId=:id") suspend fun entryCount(id: String): Int
+
+    @Query("UPDATE commitments SET accountId=NULL WHERE accountId=:id")
+    suspend fun unassignCommitments(id: String)
+
+    @Query("UPDATE bill_templates SET accountId=NULL WHERE accountId=:id")
+    suspend fun unassignBillTemplates(id: String)
+
+    @Query("DELETE FROM category_limits WHERE accountId=:id") suspend fun deleteAccountLimits(id: String)
+
+    @Query("DELETE FROM accounts WHERE id=:id") suspend fun deleteAccount(id: String)
+
     @Query("SELECT * FROM transactions ORDER BY date DESC, rowid DESC")
     fun transactions(): Flow<List<MoneyTransaction>>
 

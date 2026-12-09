@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import jm.yardmoney.AppModel
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.FinanceSnapshot
+import jm.yardmoney.data.Profile
 
 @Composable
 internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String) -> Unit) {
@@ -39,6 +40,26 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
         )
         fun toggle(title: String) {
             expanded = if (expanded == title) null else title
+        }
+        data.ledger.profile?.let { profile ->
+            SettingsGroup(
+                "Profile",
+                profile.name.ifBlank { "Your name and pay details" },
+                Icons.Default.Person,
+                expanded == "Profile",
+                { toggle("Profile") },
+            ) {
+                ProfileSummary(profile)
+                FilledTonalButton(
+                    onClick = { open("profile") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Icon(Icons.Default.Edit, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Edit profile")
+                }
+            }
         }
         SettingsGroup(
             "Appearance",
@@ -64,7 +85,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             data.ledger.accounts.forEach { entry ->
                 Record(
                     entry.account.name,
-                    "${entry.account.kind.lowercase()} · ${if(entry.account.included) "Spendable" else "Protected"}",
+                    "${accountKindLabel(entry.account.kind)} · ${if (entry.account.included) "Spendable" else "Protected"} · Tap to edit",
                     Money.format(entry.balanceMinor),
                 ) {
                     open("editAccount:${entry.account.id}")
@@ -265,6 +286,31 @@ internal fun SettingsGroup(
                 verticalArrangement = Arrangement.spacedBy(LocalLayoutSpacing.current),
                 content = content,
             )
+        }
+    }
+}
+
+@Composable
+private fun ProfileSummary(profile: Profile) {
+    val rows =
+        buildList {
+            add("Name" to profile.name.ifBlank { "Not set" })
+            add(
+                "Take-home pay" to
+                    if (profile.typicalNetMinor == 0L) "Not set" else Money.format(profile.typicalNetMinor)
+            )
+            add("Paid" to (payFrequencyLabels[profile.frequency] ?: profile.frequency))
+            if (profile.frequency == "MONTHLY") add("Pay day" to profile.anchorDay.toString())
+            if (profile.frequency == "TWICE_MONTHLY")
+                add("Pay days" to "${profile.anchorDay} and ${profile.secondDay}")
+            add("Next payday" to profile.nextPayday)
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(label, style = MaterialTheme.typography.bodyMedium)
+                Text(value, style = MaterialTheme.typography.titleSmall)
+            }
         }
     }
 }

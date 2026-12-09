@@ -1,0 +1,239 @@
+package jm.yardmoney.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import jm.yardmoney.AppModel
+import jm.yardmoney.core.Money
+import jm.yardmoney.core.PayFrequency
+import jm.yardmoney.data.AccountBalance
+import jm.yardmoney.data.FinanceRepository
+import jm.yardmoney.data.Profile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val accountKindLabels =
+    mapOf(
+        "CASH" to "Cash",
+        "CURRENT" to "Current (chequing)",
+        "SAVINGS" to "Savings",
+        "WALLET" to "Mobile wallet",
+    )
+
+internal val payFrequencyLabels =
+    mapOf(
+        "WEEKLY" to "Weekly",
+        "FORTNIGHTLY" to "Every two weeks",
+        "TWICE_MONTHLY" to "Twice a month",
+        "MONTHLY" to "Monthly",
+        "IRREGULAR" to "Irregular",
+    )
+
+internal fun accountKindLabel(kind: String) = accountKindLabels[kind] ?: kind.lowercase()
+
+/** Every setting of one money account: name, type, opening balance, spendable, and delete. */
+@Composable
+internal fun AccountEditor(
+    model: AppModel,
+    row: AccountBalance,
+    busy: Boolean,
+    close: () -> Unit,
+    delete: () -> Unit,
+) {
+    val account = row.account
+    var name by rememberSaveable { mutableStateOf(account.name) }
+    var kind by rememberSaveable { mutableStateOf(account.kind) }
+    var opening by rememberSaveable { mutableStateOf(Money.input(account.openingMinor)) }
+    var included by rememberSaveable { mutableStateOf(account.included) }
+    val openingMinor = runCatching { Money.parse(opening.ifBlank { "0" }, true) }.getOrNull()
+    val dirty =
+        name != account.name ||
+            kind != account.kind ||
+            openingMinor != account.openingMinor ||
+            included != account.included
+    val canSave = name.isNotBlank() && openingMinor != null && kind in FinanceRepository.ACCOUNT_KINDS
+    // The balance preview follows the opening balance while it is being edited.
+    val balancePreview = openingMinor?.let { row.balanceMinor - account.openingMinor + it }
+    val deleteBlocker by
+        produceState<String?>("Checking…", account.id, row.balanceMinor) {
+            value =
+                runCatching { withContext(Dispatchers.IO) { model.repo.accountDeleteBlocker(account.id) } }
+                    .getOrElse { it.message ?: "This account cannot be deleted." }
+        }
+    MoneyEntrySheet(
+        "Account settings",
+        "Save changes",
+        busy,
+        canSave,
+        {
+            model.act(close) {
+                model.repo.editAccount(account.id, name, included, kind, openingMinor ?: 0)
+            }
+        },
+        close,
+        dirty = dirty,
+        keyValue = account.id,
+    ) {
+        MoneyEntrySection("Balance") {
+            Text(
+                Money.format(balancePreview ?: row.balanceMinor),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                if (included) "Counts towards safe to spend" else "Protected from everyday spending",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        MoneyEntrySection("Details") {
+            Field("Account name", name) { name = it }
+            DropdownField("Account type", kind, accountKindLabels) { kind = it }
+        }
+        MoneyEntrySection("Spending") {
+            DropdownField(
+                "Safe to spend",
+                if (included) "Included" else "Protected",
+                mapOf(
+                    "Included" to "Included in safe to spend",
+                    "Protected" to "Protected (bills and savings)",
+                ),
+            ) {
+                included = it == "Included"
+            }
+            Text(
+                "Protected balances stay out of safe to spend. This changes your plan, not the money in the account.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        MoneyEntrySection("Opening balance") {
+            Field("Opening balance (J$)", opening) { opening = it }
+            Text(
+                "The amount in the account before your first YardMoney record. Changing it moves the current balance by the same amount.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        MoneyEntrySection("Delete account") {
+            Text(
+                deleteBlocker
+                    ?: "Bills assigned to this account become unassigned. Its spending limits and category rules are removed.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = delete,
+                enabled = !busy && deleteBlocker == null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = MaterialTheme.shapes.small,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) {
+                Text("Delete account")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DeleteAccountDialog(
+    model: AppModel,
+    name: String,
+    id: String,
+    busy: Boolean,
+    close: () -> Unit,
+) =
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Delete $name?") },
+        text = {
+            Text(
+                "Bills assigned to it become unassigned. Its spending limits and category rules are removed. This cannot be undone."
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = { model.act(close, "Account deleted") { model.repo.deleteAccount(id) } },
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = close, shape = MaterialTheme.shapes.small) { Text("Keep") }
+        },
+    )
+
+/** Your name and pay details, which setup asked for once. */
+@Composable
+internal fun ProfileEditor(model: AppModel, profile: Profile, busy: Boolean, close: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(profile.name) }
+    var income by rememberSaveable {
+        mutableStateOf(if (profile.typicalNetMinor == 0L) "" else Money.input(profile.typicalNetMinor))
+    }
+    var frequency by rememberSaveable { mutableStateOf(profile.frequency) }
+    var first by rememberSaveable { mutableStateOf(profile.anchorDay.toString()) }
+    var second by rememberSaveable { mutableStateOf(profile.secondDay.toString()) }
+    val incomeMinor = runCatching { Money.parse(income.ifBlank { "0" }) }.getOrNull()
+    val firstDay = first.toIntOrNull()
+    val secondDay = second.toIntOrNull()
+    val daysValid =
+        firstDay != null &&
+            secondDay != null &&
+            firstDay in 1..31 &&
+            secondDay in 1..31 &&
+            (frequency != "TWICE_MONTHLY" || firstDay < secondDay)
+    val dirty =
+        name != profile.name ||
+            incomeMinor != profile.typicalNetMinor ||
+            frequency != profile.frequency ||
+            firstDay != profile.anchorDay ||
+            secondDay != profile.secondDay
+    MoneyEntrySheet(
+        "Your profile",
+        "Save profile",
+        busy,
+        incomeMinor != null && daysValid && frequency in payFrequencyLabels,
+        {
+            model.act(close) {
+                model.repo.editProfile(name, incomeMinor ?: 0, frequency, firstDay ?: 1, secondDay ?: 1)
+            }
+        },
+        close,
+        dirty = dirty,
+        keyValue = "profile",
+    ) {
+        MoneyEntrySection("About you") {
+            Field("What should we call you?", name) { name = it }
+        }
+        MoneyEntrySection("Pay") {
+            Field("Typical take-home pay (J$; optional)", income) { income = it }
+            Text(
+                "This guides your plan; it does not add money to your account.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            DropdownField(
+                "How often are you paid?",
+                frequency,
+                PayFrequency.entries.associate { it.name to (payFrequencyLabels[it.name] ?: it.name) },
+            ) {
+                frequency = it
+            }
+            if (frequency == "MONTHLY" || frequency == "TWICE_MONTHLY")
+                Field("Monthly pay day (1–31)", first) { first = it }
+            if (frequency == "TWICE_MONTHLY") {
+                Field("Second monthly pay day (1–31)", second) { second = it }
+                if (!daysValid)
+                    Text(
+                        "The second pay day must come after the first.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+            }
+            Text(
+                "Your next payday stays ${profile.nextPayday}. To change it, use Start a new period in Plan.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

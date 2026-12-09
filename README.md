@@ -66,7 +66,7 @@ This pilot is a manual financial tracker. It does not connect to banks, move mon
 | Activity | Switch record types and date ranges to explore a column chart and matching list; record income, expenses, transfers, refunds and adjustments |
 | Plan | Customize category percentages, review allocation donuts and category activity, manage bills and savings goals |
 | Shop | Build checklists, use recorded product observations and manual estimates, and review price coverage and affordability |
-| More | Expand grouped settings for appearance, accounts, insights, reminders, security and data controls |
+| More | Edit your profile and pay details, manage every account setting (name, type, opening balance, spendable, delete), and expand grouped settings for appearance, insights, reminders, security and data controls |
 | Receipts | Capture or import images, adjust crop/perspective, run bundled OCR, review extracted items and reconcile totals |
 | Reports | Search local records, review merchant/category/monthly summaries, compare date periods and export CSV |
 | Appearance | Choose light, dark, AMOLED or system modes; dynamic colors or custom accents; corners, spacing and motion |
