@@ -884,6 +884,9 @@ private fun PlanRecurring(data: FinanceSnapshot, today: LocalDate, open: (String
         }
     PlanAction("Add recurring payment", true) { open("recurring") }
     PlanAction("New group") { open("recurringGroup") }
+    // The reservation editor: a one-off bill or deposit by default, and it can repeat too.
+    // Without this, Plan could list one-off bills but never start one.
+    PlanAction("Add a bill or reservation") { open("commitment") }
     val oneOff = data.ledger.commitments.filter { !it.commitment.occurrenceKey.contains('@') }
     if (oneOff.isNotEmpty())
         HomePanel {

@@ -54,10 +54,10 @@ class EndToEndQualityTest {
         field("Cash you have right now (J$)").performScrollTo().performTextReplacement("2500")
         closeSoftKeyboard()
         compose.onNodeWithText("Make my plan").performScrollTo().performClick()
-        awaitText("Hello, E2E household")
+        awaitText("Wah gwaan") // Home's greeting
         compose.waitUntil(10000) { !appModelBusy() }
         assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
-        compose.onNodeWithText("Add expense").performScrollTo().performClick()
+        compose.onNodeWithText("Expense").performScrollTo().performClick() // Home quick action
         awaitText("Save expense")
         field("Amount (J$)").performScrollTo().performTextInput("garbage")
         compose.onNodeWithText("Save expense").assertIsNotEnabled()
@@ -68,7 +68,7 @@ class EndToEndQualityTest {
         field("Amount (J$)").assertTextContains("12.34")
         field("Description").performScrollTo().assertTextContains("Bread 🍞 & milk")
         compose.onNodeWithText("Save expense").performClick()
-        awaitText("Hello, E2E household")
+        awaitText("Wah gwaan") // Home's greeting
         assertEquals(1, app.repository.dao.readTransactions().size)
         assertEquals(248766L, app.repository.dao.readAccounts().single().balanceMinor)
         compose.onNodeWithContentDescription("Activity").performClick()
@@ -83,10 +83,8 @@ class EndToEndQualityTest {
         compose.onNodeWithText("OK").performClick()
         assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
         compose.onNodeWithContentDescription("Plan").performClick()
-        compose
-            .onNodeWithContentDescription("Add bill or reservation")
-            .performScrollTo()
-            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Recurring").performClick() // bills live on this Plan tab
+        compose.onNodeWithText("Add a bill or reservation").performScrollTo().performClick()
         awaitText("Save reservation")
         field("Name").performTextInput("E2E internet")
         field("Amount (J$)").performScrollTo().performTextInput("10")
@@ -105,11 +103,12 @@ class EndToEndQualityTest {
         awaitText("This record is no longer available.")
         compose.onNodeWithText("OK").performClick()
         assertTrue(app.repository.dao.readTransactions().isEmpty())
-        for (destination in listOf("Activity", "Plan", "Shop", "More", "Home")) {
+        // The default bottom bar: Shop is reached through More, not the bar.
+        for (destination in listOf("Activity", "Plan", "More", "Home")) {
             compose.onNodeWithContentDescription(destination).performClick().assertIsSelected()
         }
         compose.onNodeWithContentDescription("Account details").performClick()
-        compose.onNodeWithContentDescription("Add account").performClick()
+        compose.onNodeWithText("Add account").performScrollTo().performClick()
         field("Name").performTextInput("Savings 🏦")
         field("Opening balance (J$)").performTextReplacement("0")
         closeSoftKeyboard()
