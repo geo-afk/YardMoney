@@ -183,8 +183,7 @@ private fun MainPages(
     }
     val expanded =
         with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
-    // One theme and one header on every tab. The account picker shows only where the figures
-    // depend on the chosen account; Shop, Search and More are the same for every account.
+    // One theme and one header on every tab.
     HomeDesignTheme {
         Scaffold(
             snackbarHost = { SnackbarHost(snack) },
@@ -196,7 +195,9 @@ private fun MainPages(
                     ::selectAccount,
                     { tab = "Accounts" },
                     title = tab,
-                    showPicker = tab in listOf("Home", "Activity", "Plan", "Accounts", "Insights"),
+                    // Every tab except More shows figures for the chosen account, so the picker
+                    // stays visible wherever the scope applies.
+                    showPicker = tab != "More",
                 )
             },
             bottomBar = {

@@ -110,9 +110,12 @@ internal fun NavigationPreferences() {
                             destination.label != "More" &&
                                 (checked || selected.size < MaxNavigationTabs),
                     ) { chosen ->
+                        // Edit the stored list, not the one captured at the last redraw, so quick
+                        // taps build on each other instead of overwriting.
+                        val latest = navigationTabs(prefs.getString(Prefs.NAV_TABS, null))
                         val next =
-                            if (chosen) selected + destination.label
-                            else selected - destination.label
+                            if (chosen) (latest + destination.label).distinct()
+                            else latest - destination.label
                         prefs.edit().putString(Prefs.NAV_TABS, next.joinToString("|")).apply()
                     }
                 }
@@ -124,7 +127,7 @@ internal fun NavigationPreferences() {
                                 .edit()
                                 .putString(
                                     Prefs.NAV_TABS,
-                                    moveNavigationTab(selected, destination.label, -1)
+                                    moveNavigationTab(navigationTabs(prefs.getString(Prefs.NAV_TABS, null)), destination.label, -1)
                                         .joinToString("|"),
                                 )
                                 .apply()
@@ -139,7 +142,7 @@ internal fun NavigationPreferences() {
                                 .edit()
                                 .putString(
                                     Prefs.NAV_TABS,
-                                    moveNavigationTab(selected, destination.label, 1)
+                                    moveNavigationTab(navigationTabs(prefs.getString(Prefs.NAV_TABS, null)), destination.label, 1)
                                         .joinToString("|"),
                                 )
                                 .apply()

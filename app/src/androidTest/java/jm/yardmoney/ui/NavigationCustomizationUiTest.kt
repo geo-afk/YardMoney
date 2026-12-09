@@ -1,5 +1,7 @@
 package jm.yardmoney.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +47,10 @@ class NavigationCustomizationUiTest {
                 listOf("Home", "Activity", "Plan", "Shop", "More"),
                 navigationTabs(prefs.getString(Prefs.NAV_TABS, null)),
             )
+            // The bar draws exactly those five tabs, never the full list.
+            compose
+                .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                .assertCountEquals(5)
             // No scrolling: every pinned tab is already on screen.
             compose.onNodeWithContentDescription("Shop").assertIsDisplayed().performClick()
             assertEquals("Shop", selected)

@@ -47,35 +47,6 @@ internal fun PlanDesignTheme(content: @Composable () -> Unit) {
     }
 }
 
-/**
- * The app's type: the rounder body face and the condensed display face for titles. Started on
- * Plan, now applied to every tab so headings and figures read the same everywhere.
- */
-@Composable
-internal fun AppTypeTheme(content: @Composable () -> Unit) {
-    val t = MaterialTheme.typography
-    MaterialTheme(
-        typography =
-            t.copy(
-                bodyLarge = t.bodyLarge.copy(fontFamily = PlanBodyFont),
-                bodyMedium = t.bodyMedium.copy(fontFamily = PlanBodyFont),
-                bodySmall = t.bodySmall.copy(fontFamily = PlanBodyFont),
-                labelLarge = t.labelLarge.copy(fontFamily = PlanBodyFont),
-                labelMedium = t.labelMedium.copy(fontFamily = PlanBodyFont),
-                labelSmall = t.labelSmall.copy(fontFamily = PlanBodyFont),
-                titleLarge = t.titleLarge.copy(fontFamily = PlanDisplayFont),
-                titleMedium = t.titleMedium.copy(fontFamily = PlanDisplayFont),
-                titleSmall = t.titleSmall.copy(fontFamily = PlanDisplayFont),
-                headlineLarge = t.headlineLarge.copy(fontFamily = PlanDisplayFont),
-                headlineMedium = t.headlineMedium.copy(fontFamily = PlanDisplayFont),
-                headlineSmall = t.headlineSmall.copy(fontFamily = PlanDisplayFont),
-                displaySmall = t.displaySmall.copy(fontFamily = PlanDisplayFont),
-                displayMedium = t.displayMedium.copy(fontFamily = PlanDisplayFont),
-            ),
-        content = content,
-    )
-}
-
 @Composable
 internal fun PlanPage(
     data: FinanceSnapshot,

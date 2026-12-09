@@ -79,7 +79,7 @@ internal fun HomeHeader(
     showAccounts: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Home",
-    /** Whether this tab's figures depend on the chosen account; if not, the picker is hidden. */
+    /** Whether to offer the account picker; the account-details button stays either way. */
     showPicker: Boolean = true,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
@@ -177,7 +177,7 @@ internal fun HomeHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(Modifier.weight(1f)) { titleContent() }
-                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                wallet()
             }
         else if (narrow)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,6 +254,7 @@ internal fun DashboardPage(
                 Text(
                     Money.format(safe.dailyMinor ?: 0),
                     fontSize = 52.sp,
+                    fontFamily = PlanDisplayFont,
                     lineHeight = 60.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() },
