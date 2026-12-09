@@ -417,11 +417,10 @@ private fun PlanOverview(
         }
     }
     HomePanel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Safe to spend feeds Home", fontWeight = FontWeight.Bold)
-                PlanMuted("${Money.format(safe(data, today).dailyMinor ?: 0)} a day to payday")
-            }
+        // Stacked rather than side by side, so the amount never wraps mid-word at large text sizes.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Safe to spend feeds Home", fontWeight = FontWeight.Bold)
+            PlanMuted("${Money.format(safe(data, today).dailyMinor ?: 0)} a day to payday")
             OutlinedButton(onClick = { open("safeExplanation") }) { Text("See how") }
         }
     }

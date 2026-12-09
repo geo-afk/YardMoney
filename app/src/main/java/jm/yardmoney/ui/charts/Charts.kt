@@ -206,7 +206,7 @@ internal fun PeriodBars(
             if (focus != null)
                 "${label(focus)} · ${Money.format(focus.amount)} · ${focus.count} " +
                     if (focus.count == 1) "record" else "records"
-            else "Scale to ${Money.format(scaleMax)}" +
+            else "Scale to ${Money.format(scaleMax)} at the top line" +
                 (typicalMinor?.let { " · dashed line is typical, ${Money.format(it)}" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -256,6 +256,8 @@ internal fun PeriodBars(
             val barWidth = (slot * .68f).coerceAtMost(28.dp.toPx())
             val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            // A faint top line marks the scale value named in the header.
+            drawLine(grid.copy(alpha = grid.alpha * .5f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
             // Bars round only at the top: their rounded bottoms are drawn below the baseline
             // and clipped away, so each bar sits square on the axis.
             clipRect(bottom = size.height) {
