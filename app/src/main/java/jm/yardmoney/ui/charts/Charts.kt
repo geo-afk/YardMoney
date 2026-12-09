@@ -103,6 +103,10 @@ internal fun MeterBar(
     committedMinor: Long = 0,
     pace: Float? = null,
     detail: String? = null,
+    /** How the filled amount is spoken, such as "spent" or "saved". */
+    usedWord: String = "spent",
+    /** What the remainder is called, such as "left" or "to go". */
+    leftWord: String = "left",
 ) {
     val parts = ChartMath.meter(totalMinor, spentMinor, committedMinor)
     val grow = rememberGrowth(Triple(totalMinor, spentMinor, committedMinor))
@@ -113,13 +117,13 @@ internal fun MeterBar(
         when {
             totalMinor <= 0 && over -> "${Money.format(parts.overMinor)} with no budget"
             over -> "${Money.format(parts.overMinor)} over"
-            else -> "${Money.format(parts.leftMinor)} left"
+            else -> "${Money.format(parts.leftMinor)} $leftWord"
         }
     Column(
         modifier.fillMaxWidth().clearAndSetSemantics {
             contentDescription =
                 buildString {
-                    append("$label: spent ${Money.format(spentMinor)}")
+                    append("$label: $usedWord ${Money.format(spentMinor)}")
                     if (committedMinor > 0) append(", committed ${Money.format(committedMinor)}")
                     append(" of ${Money.format(totalMinor)}. $status.")
                     if (pace != null) append(" ${(pace * 100).toInt()} percent of the period has passed.")
@@ -411,6 +415,8 @@ internal fun StatTile(
             Money.format(valueMinor),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
         )
         if (trend.size >= 2) Sparkline(trend, color, Modifier.width(72.dp).height(24.dp))
         if (comparison != null) ChartNote(comparison)

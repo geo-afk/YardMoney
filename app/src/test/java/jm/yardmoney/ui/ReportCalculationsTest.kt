@@ -15,8 +15,13 @@ import org.junit.Test
  */
 class ReportCalculationsTest {
     private val today = LocalDate.of(2026, 10, 5)
-    private val categories = listOf("Groceries", "groceries", "Transport", "Dining", "Bills", "Fun")
-    private val merchants = listOf("Hi-Lo", "Hi-Lo", "Digicel", "", "Shell", "Hi-Lo ")
+    // More than eight distinct names each, so any top-eight cut would change the result.
+    private val categories =
+        listOf("Groceries", "groceries", "Transport", "Dining", "Bills", "Fun", "Health",
+            "School", "Church", "Gifts", "Phone", "Rent")
+    private val merchants =
+        listOf("Hi-Lo", "Hi-Lo", "Digicel", "", "Shell", "Hi-Lo ", "Flow", "JPS", "NWC",
+            "Megamart", "Juici", "Total", "PriceSmart")
     private val buckets = listOf("NEEDS", "WANTS", "SAVINGS")
     private val kinds =
         listOf("EXPENSE", "EXPENSE", "EXPENSE", "REFUND", "INCOME", "TRANSFER", "ADJUSTMENT")

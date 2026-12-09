@@ -39,7 +39,7 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
     val period = remember(data, today) { periodInsights(data, today) } ?: return
     val colors = chartColors()
     val accent = MaterialTheme.colorScheme.primary
-    val stacked = LocalDensity.current.fontScale > 1.3f
+    val fontScale = LocalDensity.current.fontScale
 
     MoneyCard {
         SectionHeading("This pay period")
@@ -62,14 +62,23 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
             )
         }
         val incomeTile: @Composable (Modifier) -> Unit = { StatTile("Came in", summary.income, it) }
-        if (stacked) {
-            spentTile(Modifier.fillMaxWidth())
-            incomeTile(Modifier.fillMaxWidth())
-        } else
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                spentTile(Modifier.weight(1f))
-                incomeTile(Modifier.weight(1f))
-            }
+        // Side by side only when each tile has room for a large amount on one line; otherwise
+        // stack them so the figure gets the full width.
+        BoxWithConstraints {
+            val roomy = maxWidth / fontScale >= 340.dp && fontScale <= 1.3f
+            if (roomy)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    spentTile(Modifier.weight(1f))
+                    incomeTile(Modifier.weight(1f))
+                }
+            else
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    spentTile(Modifier.fillMaxWidth())
+                    incomeTile(Modifier.fillMaxWidth())
+                }
+        }
+        if (comparison != null)
+            ChartNote("Compares recorded transactions only, so missing older records can make it incomplete.")
         if (summary.income > 0) {
             ChartHeadline(
                 if (summary.spending <= summary.income)
@@ -96,6 +105,11 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
                     "${ChartMath.percent(biggest.amountMinor, Money.sum(period.groups.map { it.coerceAtLeast(0) }))}."
             )
             SegmentedBar(groups)
+        }
+        // A group whose refunds outweigh its purchases has no positive share to draw; say so
+        // rather than let it silently vanish.
+        groups.filter { it.amountMinor < 0 }.forEach {
+            ChartNote("${it.label} had more refunds than purchases: ${Money.format(-it.amountMinor)} back. Shares above leave it out.")
         }
         Spacer(Modifier.height(8.dp))
         Text("By category", style = MaterialTheme.typography.titleSmall)
@@ -142,6 +156,8 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
             goal.savedMinor,
             colors[2],
             detail = "Recorded savings toward your target.",
+            usedWord = "saved",
+            leftWord = "to go",
         )
     }
 }
