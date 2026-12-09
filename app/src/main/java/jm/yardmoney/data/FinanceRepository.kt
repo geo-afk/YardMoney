@@ -741,6 +741,10 @@ class FinanceRepository(private val db: YardDatabase) {
         require(newKind in ACCOUNT_KINDS) { "Choose an account type." }
         val opening = openingMinor ?: account.openingMinor
         require(opening in -Money.MAX_MINOR..Money.MAX_MINOR) { "Enter a smaller opening balance." }
+        val balance = dao.accountBalance(id) - account.openingMinor + opening
+        require(balance in -Money.MAX_MINOR..Money.MAX_MINOR) {
+            "This opening balance would make the account balance too large."
+        }
         dao.update(
             account.copy(
                 name = name.trim().take(100),

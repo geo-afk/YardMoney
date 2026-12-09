@@ -61,7 +61,8 @@ internal fun AccountEditor(
         produceState<String?>("Checking…", account.id, row.balanceMinor) {
             value =
                 runCatching { withContext(Dispatchers.IO) { model.repo.accountDeleteBlocker(account.id) } }
-                    .getOrElse { it.message ?: "This account cannot be deleted." }
+                    // If the check itself fails, leave Delete available: deleteAccount checks again.
+                    .getOrNull()
         }
     MoneyEntrySheet(
         "Account settings",

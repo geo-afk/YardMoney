@@ -137,6 +137,8 @@ class RepositoryTest {
         assertEquals(150000L, row.balanceMinor)
         fails { repo.editAccount(cash, "Cash", true, "CRYPTO") }
         fails { repo.editAccount(cash, " ", true) }
+        repo.post(expense())
+        fails { repo.editAccount(cash, "Cash", true, openingMinor = -Money.MAX_MINOR) }
     }
 
     @Test
@@ -147,6 +149,7 @@ class RepositoryTest {
         val bank =
             repo.snapshot.first().ledger.accounts.first { it.account.id != cash }.account.id
         assertNotNull(repo.accountDeleteBlocker(cash))
+        fails { repo.deleteAccount(cash) }
         assertNull(repo.accountDeleteBlocker(bank))
         repo.addCommitment("Rent", "BILL", 1000, repo.today, accountId = bank)
         repo.deleteAccount(bank)
