@@ -146,29 +146,17 @@ internal fun MainForms(
                     }
             }
             route.startsWith("editAccount:") -> {
+                val row = data.ledger.accounts.firstOrNull { it.account.id == id }
+                if (row == null) MissingRecordNotice(close)
+                else AccountEditor(model, row, busy, close) { setForm("deleteAccount:$id") }
+            }
+            route.startsWith("deleteAccount:") -> {
                 val account = data.ledger.accounts.firstOrNull { it.account.id == id }?.account
                 if (account == null) MissingRecordNotice(close)
-                else
-                    SimpleForm(
-                        "Account settings",
-                        listOf("Name"),
-                        listOf(account.name),
-                        busy,
-                        close,
-                        choices =
-                            listOf(
-                                "Spendable?" to
-                                    if (account.included) listOf("Included", "Protected")
-                                    else listOf("Protected", "Included")
-                            ),
-                        description =
-                            "Included balances count towards safe to spend. Protected balances are excluded. This changes your plan, not the amount of money in the account.",
-                    ) { v, c ->
-                        model.act(close) {
-                            model.repo.editAccount(account.id, v[0], c[0] == "Included")
-                        }
-                    }
+                else DeleteAccountDialog(model, account.name, account.id, busy, close)
             }
+            route == "profile" ->
+                data.ledger.profile?.let { ProfileEditor(model, it, busy, close) }
             route.startsWith("editCommit:") ->
                 data.ledger.commitments
                     .find { it.commitment.id == id }

@@ -166,6 +166,51 @@ class RepositoryTest {
     }
 
     @Test
+    fun accountSettingsEditEveryField() = runBlocking {
+        repo.editAccount(cash, "  Wallet money ", false, "WALLET", 150000)
+        val row = repo.snapshot.first().ledger.accounts.single()
+        assertEquals("Wallet money", row.account.name)
+        assertEquals("WALLET", row.account.kind)
+        assertFalse(row.account.included)
+        assertEquals(150000L, row.balanceMinor)
+        fails { repo.editAccount(cash, "Cash", true, "CRYPTO") }
+        fails { repo.editAccount(cash, " ", true) }
+        repo.post(expense())
+        fails { repo.editAccount(cash, "Cash", true, openingMinor = -Money.MAX_MINOR) }
+    }
+
+    @Test
+    fun onlyEmptyNonLastAccountsCanBeDeleted() = runBlocking {
+        fails { repo.deleteAccount(cash) }
+        repo.post(expense())
+        repo.addAccount("Bank", "CURRENT", 0, true)
+        val bank =
+            repo.snapshot.first().ledger.accounts.first { it.account.id != cash }.account.id
+        assertNotNull(repo.accountDeleteBlocker(cash))
+        fails { repo.deleteAccount(cash) }
+        assertNull(repo.accountDeleteBlocker(bank))
+        repo.addCommitment("Rent", "BILL", 1000, repo.today, accountId = bank)
+        repo.deleteAccount(bank)
+        val state = repo.snapshot.first()
+        assertEquals(listOf(cash), state.ledger.accounts.map { it.account.id })
+        assertNull(state.ledger.commitments.single().commitment.accountId)
+        fails { repo.deleteAccount(cash) }
+    }
+
+    @Test
+    fun profileSettingsCanChangeAfterSetup() = runBlocking {
+        repo.editProfile(" Dana ", 250000, "TWICE_MONTHLY", 10, 25)
+        val profile = requireNotNull(repo.snapshot.first().ledger.profile)
+        assertEquals("Dana", profile.name)
+        assertEquals(250000L, profile.typicalNetMinor)
+        assertEquals("TWICE_MONTHLY", profile.frequency)
+        assertEquals(10, profile.anchorDay)
+        assertEquals(25, profile.secondDay)
+        fails { repo.editProfile("Dana", 0, "TWICE_MONTHLY", 25, 10) }
+        fails { repo.editProfile("Dana", -1, "MONTHLY", 1, 1) }
+    }
+
+    @Test
     fun retryPostsOnce() = runBlocking {
         val a = repo.post(expense())
         assertEquals(a, repo.post(expense()))

@@ -242,12 +242,12 @@ class FinanceRepository(private val db: YardDatabase) {
         dao.insert(Account(id(), "Cash", "CASH", openingMinor, true))
     }
 
-    private fun validateProfile(p: Profile) {
+    private fun validateProfile(p: Profile, checkPayday: Boolean = true) {
         require(p.typicalNetMinor in 0..Money.MAX_MINOR) {
             "Enter your typical take-home pay as zero or more."
         }
         BudgetSplit(p.needsBp, p.wantsBp, p.savingsBp)
-        require(LocalDate.parse(p.nextPayday) in today..today.plusYears(5)) {
+        require(!checkPayday || LocalDate.parse(p.nextPayday) in today..today.plusYears(5)) {
             "Choose a planning payday within the next five years."
         }
         LocalDate.parse(p.periodStart)
@@ -286,7 +286,7 @@ class FinanceRepository(private val db: YardDatabase) {
     suspend fun addAccount(name: String, kind: String, opening: Long, included: Boolean) {
         require(name.isNotBlank()) { "Enter an account name." }
         require(opening in -Money.MAX_MINOR..Money.MAX_MINOR) { "Enter a smaller opening balance." }
-        require(kind in setOf("CASH", "CURRENT", "SAVINGS", "WALLET"))
+        require(kind in ACCOUNT_KINDS) { "Choose an account type." }
         require(dao.accountCount() < 1000) { "The pilot supports up to 1,000 accounts." }
         dao.insert(Account(id(), name.trim().take(100), kind, opening, included))
     }
@@ -863,10 +863,74 @@ class FinanceRepository(private val db: YardDatabase) {
         )
     }
 
-    suspend fun editAccount(id: String, name: String, included: Boolean) {
+    suspend fun editAccount(
+        id: String,
+        name: String,
+        included: Boolean,
+        kind: String? = null,
+        openingMinor: Long? = null,
+    ) {
         val account = dao.account(id) ?: error("Account not found.")
         require(name.isNotBlank()) { "Enter an account name." }
-        dao.update(account.copy(name = name.trim().take(100), included = included))
+        val newKind = kind ?: account.kind
+        require(newKind in ACCOUNT_KINDS) { "Choose an account type." }
+        val opening = openingMinor ?: account.openingMinor
+        require(opening in -Money.MAX_MINOR..Money.MAX_MINOR) { "Enter a smaller opening balance." }
+        val balance = dao.accountBalance(id) - account.openingMinor + opening
+        require(balance in -Money.MAX_MINOR..Money.MAX_MINOR) {
+            "This opening balance would make the account balance too large."
+        }
+        dao.update(
+            account.copy(
+                name = name.trim().take(100),
+                kind = newKind,
+                openingMinor = opening,
+                included = included,
+            )
+        )
+    }
+
+    /** Why an account cannot be deleted, or null when it can. */
+    suspend fun accountDeleteBlocker(id: String): String? =
+        when {
+            dao.accountCount() <= 1 -> "Keep at least one account."
+            dao.entryCount(id) > 0 ->
+                "This account has records. Delete them first, or keep the account and rename it."
+            else -> null
+        }
+
+    /**
+     * Deletes an account that has no records. Bills and reservations assigned to it become
+     * unassigned; its spending limits, category rules and statement settings are removed.
+     */
+    suspend fun deleteAccount(id: String) = db.withTransaction {
+        dao.account(id) ?: error("Account not found.")
+        accountDeleteBlocker(id)?.let { throw IllegalArgumentException(it) }
+        dao.unassignCommitments(id)
+        dao.unassignBillTemplates(id)
+        dao.deleteAccountLimits(id)
+        dao.deleteAccount(id)
+    }
+
+    suspend fun editProfile(
+        name: String,
+        typicalNetMinor: Long,
+        frequency: String,
+        anchorDay: Int,
+        secondDay: Int,
+    ) {
+        val p = dao.getProfile() ?: error("Complete setup first.")
+        val edited =
+            p.copy(
+                name = name.trim().take(100),
+                typicalNetMinor = typicalNetMinor,
+                frequency = frequency,
+                anchorDay = anchorDay,
+                secondDay = secondDay,
+            )
+        // The saved payday may already have passed; it is changed through "Start a new period".
+        validateProfile(edited, checkPayday = false)
+        dao.put(edited)
     }
 
     suspend fun editRecord(
@@ -910,6 +974,8 @@ class FinanceRepository(private val db: YardDatabase) {
     }
 
     companion object {
+        val ACCOUNT_KINDS = listOf("CASH", "CURRENT", "SAVINGS", "WALLET")
+
         fun id() = UUID.randomUUID().toString()
 
         fun fingerprint(bytes: ByteArray) =
