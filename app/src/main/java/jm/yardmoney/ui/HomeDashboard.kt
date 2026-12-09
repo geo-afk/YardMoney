@@ -77,6 +77,8 @@ internal fun HomeHeader(
     showAccounts: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Home",
+    /** Whether this tab's figures depend on the chosen account; if not, the picker is hidden. */
+    showPicker: Boolean = true,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val label = accounts.firstOrNull { it.account.id == scope }?.account?.name ?: "All accounts"
@@ -100,8 +102,10 @@ internal fun HomeHeader(
                 Text(
                     if (title == "Home") "YardMoney" else title,
                     fontSize = if (title == "Home") 24.sp else 28.sp,
+                    // Every tab title shares Plan's display face, so the header reads the same
+                    // wherever you are; Home keeps the app name in the default face.
                     fontFamily =
-                        if (title == "Plan") PlanDisplayFont
+                        if (title != "Home") PlanDisplayFont
                         else androidx.compose.ui.text.font.FontFamily.Default,
                     fontWeight = FontWeight.Bold,
                 )
@@ -167,7 +171,16 @@ internal fun HomeHeader(
                 }
             }
         }
-        if (narrow)
+        if (!showPicker)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) { titleContent() }
+                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
+        else if (narrow)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 titleContent()
                 Row(

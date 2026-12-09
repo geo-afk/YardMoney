@@ -183,77 +183,21 @@ private fun MainPages(
     }
     val expanded =
         with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
-    HomeDesignTheme(enabled = tab in listOf("Home", "Activity", "Plan")) {
+    // One theme and one header on every tab. The account picker shows only where the figures
+    // depend on the chosen account; Shop, Search and More are the same for every account.
+    HomeDesignTheme {
         Scaffold(
             snackbarHost = { SnackbarHost(snack) },
             topBar = {
-                if (tab in listOf("Home", "Activity", "Plan"))
-                    HomeHeader(
-                        data.ledger.accounts,
-                        scope,
-                        busy,
-                        ::selectAccount,
-                        { tab = "Accounts" },
-                        title = tab,
-                    )
-                else
-                    Column {
-                        CenterAlignedTopAppBar(
-                            modifier = Modifier,
-                            windowInsets =
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                                ),
-                            title = {
-                                Text(
-                                    (if (tab == "Home") "YardMoney" else tab) +
-                                        if (expanded && scope != null)
-                                            " · " + view.ledger.accounts.first().account.name
-                                        else "",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                )
-                            },
-                            actions = {
-                                if (busy) CircularProgressIndicator(Modifier.size(24.dp))
-                            },
-                        )
-                        if (!expanded)
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                IdentityPicker(
-                                    "Viewing",
-                                    scope ?: "",
-                                    listOf(
-                                        IdentityOption(
-                                            "",
-                                            "All accounts",
-                                            "Combined view",
-                                            MoneyIdentity(Icons.Default.Wallet, 0xFF00865A),
-                                        )
-                                    ) +
-                                        data.ledger.accounts.map {
-                                            IdentityOption(
-                                                it.account.id,
-                                                it.account.name,
-                                                Money.format(it.balanceMinor),
-                                                accountIdentity(it.account),
-                                            )
-                                        },
-                                    Modifier.weight(1f),
-                                ) {
-                                    selectAccount(it.takeIf { it.isNotBlank() })
-                                }
-                                IconButton(onClick = { tab = "Accounts" }) {
-                                    Icon(Icons.Default.AccountBalanceWallet, "Account details")
-                                }
-                            }
-                    }
+                HomeHeader(
+                    data.ledger.accounts,
+                    scope,
+                    busy,
+                    ::selectAccount,
+                    { tab = "Accounts" },
+                    title = tab,
+                    showPicker = tab in listOf("Home", "Activity", "Plan", "Accounts", "Insights"),
+                )
             },
             bottomBar = {
                 if (!expanded)
