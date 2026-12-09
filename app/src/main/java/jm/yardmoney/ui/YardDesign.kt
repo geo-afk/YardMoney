@@ -1,9 +1,7 @@
 package jm.yardmoney.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
@@ -14,16 +12,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
 import jm.yardmoney.core.ColorContrast
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.*
@@ -137,26 +133,39 @@ internal fun SectionHeading(
     subtitle: String? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(YardSpace.md),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(YardSpace.xs)) {
-            Text(
-                title,
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            if (subtitle != null)
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val titleContent: @Composable (Modifier) -> Unit = { titleModifier ->
+            Column(titleModifier, verticalArrangement = Arrangement.spacedBy(YardSpace.xs)) {
                 Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                 )
+                if (subtitle != null)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+            }
         }
-        action?.invoke()
+        if (action != null && maxWidth / fontScale < 320.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(YardSpace.sm)) {
+                titleContent(Modifier.fillMaxWidth())
+                action()
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(YardSpace.md),
+            ) {
+                titleContent(Modifier.weight(1f))
+                action?.invoke()
+            }
+        }
     }
 }
 
@@ -279,93 +288,6 @@ internal fun ProgressMoneyCard(
                 content = body,
             )
         }
-}
-
-@Composable
-internal fun CategoryLimits(
-    data: FinanceSnapshot,
-    today: LocalDate,
-    edit: (CategoryLimit) -> Unit,
-) {
-    if (data.limits.isEmpty())
-        EmptyState(
-            "Give your categories a little direction",
-            "Set your first limit to see spending and the amount left at a glance.",
-            icon = Icons.Default.Tune,
-        )
-    else {
-        // Once per data revision: expanding a card or animating its chevron must not rescan splits.
-        val spent = remember(data, today) { categoryLimitUsage(data, today) }
-        var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
-        Row {
-            TextButton(onClick = { expanded = data.limits.map { it.id } }) { Text("Expand all") }
-            TextButton(onClick = { expanded = emptyList() }) { Text("Collapse all") }
-        }
-        data.limits.forEach { limit ->
-            val used = spent[limit.id] ?: 0L
-            val over = used > limit.limitMinor
-            val open = limit.id in expanded
-            val angle by
-                androidx.compose.animation.core.animateFloatAsState(
-                    if (open) 180f else 0f,
-                    LocalMotion.current.floatSpec(),
-                    label = "Category chevron",
-                )
-            Card(
-                Modifier.fillMaxWidth()
-                    .animateContentSize(
-                        androidx.compose.animation.core.tween(LocalMotion.current.duration())
-                    )
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                expanded = if (open) expanded - limit.id else expanded + limit.id
-                            }
-                            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IdentityBadge(categoryIdentity(limit.category))
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(limit.category, style = MaterialTheme.typography.titleMedium)
-                            Text("${Money.format(used)} / ${Money.format(limit.limitMinor)}")
-                        }
-                        Icon(Icons.Default.ExpandMore, "Toggle category", Modifier.rotate(angle))
-                    }
-                    LinearProgressIndicator(
-                        progress = {
-                            if (limit.limitMinor > 0)
-                                (used.toFloat() / limit.limitMinor).coerceIn(0f, 1f)
-                            else 0f
-                        },
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color =
-                            if (over) MaterialTheme.colorScheme.error
-                            else ProgressIndicatorDefaults.linearColor,
-                    )
-                    if (open) {
-                        Text(
-                            limit.bucket.lowercase() +
-                                " · " +
-                                (data.ledger.accounts
-                                    .find { it.account.id == limit.accountId }
-                                    ?.account
-                                    ?.name ?: "All accounts")
-                        )
-                        Text(
-                            if (over) "Over by ${Money.format(used - limit.limitMinor)}"
-                            else "Remaining: ${Money.format(limit.limitMinor - used)}",
-                            color =
-                                if (over) MaterialTheme.colorScheme.error else Color.Unspecified,
-                        )
-                        TextButton(onClick = { edit(limit) }) { Text("Edit category limit") }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

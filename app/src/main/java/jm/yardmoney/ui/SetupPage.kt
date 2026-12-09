@@ -14,6 +14,7 @@ import jm.yardmoney.data.*
 
 @Composable
 internal fun SetupPage(model: AppModel, busy: Boolean) {
+    var spendingPeriod by rememberSaveable { mutableStateOf("MONTHLY") }
     var name by rememberSaveable { mutableStateOf("") }
     var income by rememberSaveable { mutableStateOf("") }
     var opening by rememberSaveable { mutableStateOf("0") }
@@ -37,25 +38,23 @@ internal fun SetupPage(model: AppModel, busy: Boolean) {
             Text(if (appearanceExpanded) "Hide appearance settings" else "Personalise appearance")
         }
         if (appearanceExpanded) AppearancePanel()
-        Text(
+        InfoNote(
             "Your budget works offline. All amounts are Jamaican dollars. Start with cash; add your other accounts later."
         )
         Field("What should we call you?", name) { name = it }
         Field("Typical take-home pay (J$; optional)", income) { income = it }
-        Text(
-            "This guides your plan; it does not add money to your account.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        InfoNote("This guides your plan; it does not add money to your account.")
         Choice("How often are you paid?", frequency, PayFrequency.entries.map { it.name }) {
             frequency = it
         }
+        Choice("Spending view", spendingPeriod, listOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY")) { spendingPeriod = it }
         Field("Next payday (YYYY-MM-DD)", payday) { payday = it }
         if (frequency == "MONTHLY" || frequency == "TWICE_MONTHLY")
             Field("Monthly pay day (1–31)", first) { first = it }
         if (frequency == "TWICE_MONTHLY")
             Field("Second monthly pay day (1–31)", second) { second = it }
         Field("Cash you have right now (J$)", opening) { opening = it }
-        Text("Begin with 50% needs, 30% wants and 20% savings. You can adjust this in Plan.")
+        InfoNote("Begin with 50% needs, 30% wants and 20% savings. You can adjust this in Plan.")
         Button(
             enabled = !busy,
             onClick = {
@@ -65,6 +64,7 @@ internal fun SetupPage(model: AppModel, busy: Boolean) {
                     model.repo.onboard(
                         Profile(
                             name = name.trim(),
+                            spendingPeriod = spendingPeriod,
                             typicalNetMinor = Money.parse(income.ifBlank { "0" }),
                             frequency = frequency,
                             nextPayday = date.toString(),

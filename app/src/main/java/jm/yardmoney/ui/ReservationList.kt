@@ -38,6 +38,7 @@ internal fun ReservationList(
     rows: List<CommitmentBalance>,
     pay: (Commitment) -> Unit,
     edit: (Commitment) -> Unit,
+    emptyAction: (@Composable () -> Unit)? = null,
 ) {
     val groups = reservationGroups(rows)
     if (groups.isEmpty())
@@ -45,6 +46,7 @@ internal fun ReservationList(
             "No bills or reservations yet.",
             "Add a bill and choose the account it will come from.",
             icon = Icons.Default.Event,
+            action = emptyAction,
         )
     groups.forEach { group ->
         key(group.key) {
@@ -104,7 +106,10 @@ private fun ReservationRow(
                 IdentityBadge(categoryIdentity(c.name))
                 Column(Modifier.weight(1f)) {
                     Text(c.name, style = MaterialTheme.typography.titleMedium)
-                    Text(c.dueDate ?: "No due date", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        (c.dueDate ?: "No due date") + (c.dueTime?.let { " · $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

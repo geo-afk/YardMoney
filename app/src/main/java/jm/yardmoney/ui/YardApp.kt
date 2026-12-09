@@ -1,8 +1,7 @@
 package jm.yardmoney.ui
 
-import android.net.Uri
 import android.content.Intent
-import jm.yardmoney.sharedCapture
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -32,10 +31,14 @@ import jm.yardmoney.Prefs
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
 import jm.yardmoney.navigationPrefs
+import jm.yardmoney.sharedCapture
 
 @Composable
-fun YardApp(model: AppModel = viewModel(), pendingCapture: Intent? = null,
-    captureConsumed: (Intent) -> Unit = {}) {
+fun YardApp(
+    model: AppModel = viewModel(),
+    pendingCapture: Intent? = null,
+    captureConsumed: (Intent) -> Unit = {},
+) {
     val data by model.snapshot.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
@@ -91,15 +94,21 @@ private fun MainPages(
     pendingCapture: Intent?,
     captureConsumed: (Intent) -> Unit,
 ) {
+    val navigationTabs = rememberNavigationTabs()
     var tab by rememberSaveable { mutableStateOf("Home") }
+    var planTab by rememberSaveable { mutableStateOf("Overview") }
+    var planJump by rememberSaveable { mutableStateOf(0) }
     // Back from another tab returns to Home before leaving the app. Registered first, so the
     // shopping page's own handlers (declared later) take priority while they are active.
     BackHandler(enabled = tab != "Home") { tab = "Home" }
+    var cashOut by rememberSaveable { mutableStateOf(false) }
     var form by rememberSaveable { mutableStateOf<String?>(null) }
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
     var payCommitId by rememberSaveable { mutableStateOf<String?>(null) }
     var quickDraftValues by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var quickAdd by rememberSaveable { mutableStateOf(false) }
+    val quickAddState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var returnToQuickAdd by rememberSaveable { mutableStateOf(false) }
     var alertText by rememberSaveable { mutableStateOf("") }
     var statementUri by rememberSaveable { mutableStateOf<String?>(null) }
     var txKind by rememberSaveable { mutableStateOf("EXPENSE") }
@@ -123,23 +132,39 @@ private fun MainPages(
     val today = model.repo.today
     // New shares wait until the current editor is closed, preserving an unfinished record.
     LaunchedEffect(pendingCapture, form, quickAdd, camera, cropUri, draftId, busy) {
-        if (pendingCapture != null && form == null && !quickAdd && !camera && cropUri == null && draftId == null && !busy) {
+        if (
+            pendingCapture != null &&
+                form == null &&
+                !quickAdd &&
+                !camera &&
+                cropUri == null &&
+                draftId == null &&
+                !busy
+        ) {
             try {
                 val capture = sharedCapture(pendingCapture)
                 when (capture?.type) {
-                    "text" -> { alertText = capture.text.orEmpty(); form = "paste" }
+                    "text" -> {
+                        alertText = capture.text.orEmpty()
+                        form = "paste"
+                    }
                     "image" -> cropUri = capture.uri.toString()
-                    "csv" -> { statementUri = capture.uri.toString(); form = "statementImport" }
+                    "csv" -> {
+                        statementUri = capture.uri.toString()
+                        form = "statementImport"
+                    }
                 }
             } catch (e: Exception) {
                 model.error.value = jm.yardmoney.userMessage(e)
-            } finally { captureConsumed(pendingCapture) }
+            } finally {
+                captureConsumed(pendingCapture)
+            }
         }
     }
     // Transition content may retain a callback while a database snapshot changes.
     val latestData by rememberUpdatedState(data)
     val safe =
-        remember(view.ledger.accounts, view.ledger.commitments, view.ledger.profile, today) {
+        remember(view, today) {
             safe(view, today)
         }
     val snack = rememberSuccessSnackbar(model.success)
@@ -158,158 +183,263 @@ private fun MainPages(
     }
     val expanded =
         with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snack) },
-        topBar = {
-            Column {
-                CenterAlignedTopAppBar(
-                    modifier = Modifier.padding(top = 8.dp),
-                    windowInsets =
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                        ),
-                    title = {
-                        Text(if (tab == "Home") "YardMoney" else tab, fontWeight = FontWeight.Bold)
-                    },
-                    actions = {
-                        if (busy) CircularProgressIndicator(Modifier.size(24.dp))
-                        IconButton(
-                            enabled = !busy,
-                            onClick = {
-                                form = "transaction"
-                                txKind = "EXPENSE"
-                                payCommitId = null
-                            },
-                        ) {
-                            Icon(Icons.Default.Add, "Add transaction")
-                        }
-                    },
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IdentityPicker(
-                        "Viewing",
-                        scope ?: "",
-                        listOf(
-                            IdentityOption(
-                                "",
-                                "All accounts",
-                                "Combined view",
-                                MoneyIdentity(Icons.Default.Wallet, 0xFF00865A),
-                            )
-                        ) +
-                            data.ledger.accounts.map {
-                                IdentityOption(
-                                    it.account.id,
-                                    it.account.name,
-                                    Money.format(it.balanceMinor),
-                                    accountIdentity(it.account),
+    HomeDesignTheme(enabled = tab in listOf("Home", "Activity", "Plan")) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snack) },
+            topBar = {
+                if (tab in listOf("Home", "Activity", "Plan"))
+                    HomeHeader(
+                        data.ledger.accounts,
+                        scope,
+                        busy,
+                        ::selectAccount,
+                        { tab = "Accounts" },
+                        title = tab,
+                    )
+                else
+                    Column {
+                        CenterAlignedTopAppBar(
+                            modifier = Modifier,
+                            windowInsets =
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                ),
+                            title = {
+                                Text(
+                                    (if (tab == "Home") "YardMoney" else tab) +
+                                        if (expanded && scope != null)
+                                            " · " + view.ledger.accounts.first().account.name
+                                        else "",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             },
-                        Modifier.weight(1f),
-                    ) {
-                        selectAccount(it.takeIf { it.isNotBlank() })
+                            actions = {
+                                if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+                            },
+                        )
+                        if (!expanded)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                IdentityPicker(
+                                    "Viewing",
+                                    scope ?: "",
+                                    listOf(
+                                        IdentityOption(
+                                            "",
+                                            "All accounts",
+                                            "Combined view",
+                                            MoneyIdentity(Icons.Default.Wallet, 0xFF00865A),
+                                        )
+                                    ) +
+                                        data.ledger.accounts.map {
+                                            IdentityOption(
+                                                it.account.id,
+                                                it.account.name,
+                                                Money.format(it.balanceMinor),
+                                                accountIdentity(it.account),
+                                            )
+                                        },
+                                    Modifier.weight(1f),
+                                ) {
+                                    selectAccount(it.takeIf { it.isNotBlank() })
+                                }
+                                IconButton(onClick = { tab = "Accounts" }) {
+                                    Icon(Icons.Default.AccountBalanceWallet, "Account details")
+                                }
+                            }
                     }
-                    IconButton(onClick = { tab = "Accounts" }) {
-                        Icon(Icons.Default.AccountBalanceWallet, "Account details")
-                    }
-                }
-            }
-        },
-        bottomBar = {
-            if (!expanded)
-                MoneyNavigation(if (quickAdd) "Quick Add" else tab, { tab = it }, { quickAdd = true }, addEnabled = !busy)
-        },
-    ) { inset ->
-        Row(Modifier.padding(inset)) {
-            if (expanded)
-                NavigationRail(
-                    // Short landscape windows still expose every destination by scrolling the rail.
-                    modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    moneyDestinations.forEach { destination ->
-                        val label = destination.label
-                        NavigationWithoutTapEffects {
-                            val interaction = remember { MutableInteractionSource() }
-                            val focused by interaction.collectIsFocusedAsState()
-                            NavigationRailItem(
-                                interactionSource = interaction,
-                                colors =
-                                    NavigationRailItemDefaults.colors(
-                                        selectedIconColor =
-                                            MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor =
-                                            androidx.compose.ui.graphics.Color.Transparent,
-                                        unselectedIconColor =
-                                            MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor =
-                                            MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                selected = tab == label,
-                                onClick = { tab = label },
-                                icon = {
-                                    NavigationSelectionIcon(
-                                        tab == label,
-                                        destination.filled,
-                                        destination.outlined,
-                                        focused,
+            },
+            bottomBar = {
+                if (!expanded)
+                    MoneyNavigation(
+                        if (quickAdd) "Quick Add" else tab,
+                        { tab = it },
+                        { quickAdd = true },
+                        addEnabled = !busy,
+                        tabs = navigationTabs,
+                    )
+            },
+        ) { inset ->
+            Row(Modifier.padding(inset)) {
+                if (expanded)
+                    NavigationRail(
+                        // Short landscape windows still expose every destination by scrolling the
+                        // rail.
+                        modifier =
+                            Modifier.width(
+                                    (96.dp * LocalDensity.current.fontScale).coerceIn(
+                                        112.dp,
+                                        192.dp,
                                     )
-                                },
-                                label = { NavigationSelectionLabel(label, tab == label) },
-                            )
+                                )
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        navigationTabs
+                            .mapNotNull { name -> allMoneyDestinations.find { it.label == name } }
+                            .forEach { destination ->
+                                val label = destination.label
+                                NavigationWithoutTapEffects {
+                                    val interaction = remember { MutableInteractionSource() }
+                                    val focused by interaction.collectIsFocusedAsState()
+                                    NavigationRailItem(
+                                        interactionSource = interaction,
+                                        colors =
+                                            NavigationRailItemDefaults.colors(
+                                                selectedIconColor =
+                                                    MaterialTheme.colorScheme.onPrimaryContainer,
+                                                selectedTextColor =
+                                                    MaterialTheme.colorScheme.primary,
+                                                indicatorColor =
+                                                    androidx.compose.ui.graphics.Color.Transparent,
+                                                unselectedIconColor =
+                                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor =
+                                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                        selected = tab == label,
+                                        onClick = {
+                                            if (label == "Quick Add") quickAdd = true
+                                            else tab = label
+                                        },
+                                        enabled = label != "Quick Add" || !busy,
+                                        icon = {
+                                            NavigationSelectionIcon(
+                                                tab == label,
+                                                destination.filled,
+                                                destination.outlined,
+                                                focused,
+                                            )
+                                        },
+                                        label = { NavigationSelectionLabel(label, tab == label) },
+                                    )
+                                }
+                            }
+                        IconButton(onClick = { tab = "Accounts" }) {
+                            Icon(Icons.Default.AccountBalanceWallet, "Account details")
                         }
                     }
-                }
-            MenuTransition(destination = tab, modifier = Modifier.weight(1f)) { destination ->
-                fun openPage(route: String) {
-                    when {
-                        route == "accounts" -> tab = "Accounts"
-                        route == "activity" -> tab = "Activity"
-                        route.startsWith("pay:") -> {
-                            payCommitId = route.substringAfter(':')
-                            val commitment =
-                                latestData.ledger.commitments
-                                    .firstOrNull { it.commitment.id == payCommitId }
-                                    ?.commitment
-                            if (commitment == null) {
-                                form = "missingRecord"
+                MenuTransition(destination = tab, modifier = Modifier.weight(1f)) { destination ->
+                    fun openPage(route: String) {
+                        when {
+                            route == "settings" -> tab = "Settings"
+                            route == "accounts" -> tab = "Accounts"
+                            route == "activity" -> tab = "Activity"
+                            route.startsWith("pay:") -> {
+                                cashOut = false
+                                payCommitId = route.substringAfter(':')
+                                val commitment =
+                                    latestData.ledger.commitments
+                                        .firstOrNull { it.commitment.id == payCommitId }
+                                        ?.commitment
+                                if (commitment == null) {
+                                    form = "missingRecord"
+                                    payCommitId = null
+                                    return
+                                }
+                                quickDraftValues = null
+                                txKind = if (commitment.kind == "SAVINGS") "TRANSFER" else "EXPENSE"
+                                form = "transaction"
+                            }
+                            route.startsWith("saveToSavings:") -> {
                                 payCommitId = null
-                                return
+                                cashOut = false
+                                txKind = "TRANSFER"
+                                val source = latestData.ledger.accounts.firstOrNull { it.account.id == scope && it.account.kind != "SAVINGS" }
+                                    ?: latestData.ledger.accounts.firstOrNull { it.account.kind != "SAVINGS" }
+                                quickDraftValues = QuickAddDraft(Money.input(route.substringAfter(':').toLong()), "Move to savings", "Savings", "SAVINGS", source?.account?.id.orEmpty(), today.toString()).savedValues()
+                                form = if(latestData.ledger.accounts.none { it.account.kind == "SAVINGS" }) "account" else "transaction"
                             }
-                            quickDraftValues = null
-                            txKind = if (commitment.kind == "SAVINGS") "TRANSFER" else "EXPENSE"
-                            form = "transaction"
+                            route == "plan" -> tab = "Plan"
+                            route == "transfer" || route == "cashOut" -> {
+                                payCommitId = null
+                                txKind = "TRANSFER"
+                                quickDraftValues = null
+                                cashOut = route == "cashOut"
+                                form =
+                                    if (
+                                        cashOut &&
+                                            (latestData.ledger.accounts.none {
+                                                it.account.kind == "CASH"
+                                            } ||
+                                                latestData.ledger.accounts.none {
+                                                    it.account.kind != "CASH"
+                                                })
+                                    )
+                                        "account"
+                                    else "transaction"
+                            }
+                            route.startsWith("repeat:") -> {
+                                val tx =
+                                    latestData.ledger.transactions.firstOrNull {
+                                        it.id == route.substringAfter(':')
+                                    }
+                                if (tx != null) {
+                                    payCommitId = null
+                                    txKind = "EXPENSE"
+                                    cashOut = false
+                                    quickDraftValues =
+                                        QuickAddDraft(
+                                                Money.input(tx.amountMinor),
+                                                tx.description,
+                                                tx.category,
+                                                tx.bucket,
+                                                scope
+                                                    ?: latestData.accountEntries
+                                                        .firstOrNull { it.transactionId == tx.id }
+                                                        ?.accountId
+                                                        .orEmpty(),
+                                                today.toString(),
+                                            )
+                                            .savedValues()
+                                    form = "transaction"
+                                }
+                            }
+                            route == "transaction" -> {
+                                cashOut = false
+                                payCommitId = null
+                                txKind = "EXPENSE"
+                                quickDraftValues = null
+                                form = route
+                            }
+                            route == "statementImport" -> {
+                                statementUri = null
+                                form = route
+                            }
+                            else -> form = route
                         }
-                        route == "transaction" -> {
-                            payCommitId = null
-                            txKind = "EXPENSE"
-                            quickDraftValues = null
-                            form = route
-                        }
-                        route == "statementImport" -> { statementUri = null; form = route }
-                        else -> form = route
                     }
-                }
-                key(scope, destination) {
-                    when (destination) {
-                        "Home" ->
-                            DashboardPage(view, model.repo.today, scope, ::openPage) {
-                                selectAccount(it)
-                                tab = "Accounts"
+                    key(scope, destination) {
+                        when (destination) {
+                            "Home" -> DashboardPage(view, model.repo.today, scope, ::openPage)
+                            "Activity" ->
+                                ActivityPage(view, model.repo.today, ::openPage) { draftId = it }
+                            "Plan" -> key(planJump) {
+                                PlanPage(view, model.repo.today, scope, ::openPage, planTab) { gross, frequency, actual ->
+                                    model.act { model.repo.saveIncome(gross, frequency, actual) }
+                                }
                             }
-                        "Activity" ->
-                            ActivityPage(view, model.repo.today, ::openPage) { draftId = it }
-                        "Plan" -> PlanPage(view, model.repo.today, scope, ::openPage)
-                        "Accounts" ->
-                            AccountsPage(view, model.repo.today, scope, ::openPage, ::selectAccount)
-                        "Shop" -> ShoppingPage(model, view, safe, busy, snack)
-                        else -> SettingsPage(model, view) { openPage(it) }
+                            "Accounts" ->
+                                AccountsPage(
+                                    view,
+                                    model.repo.today,
+                                    scope,
+                                    ::openPage,
+                                    ::selectAccount,
+                                )
+                            "Shop" -> ShoppingPage(model, view, safe, busy, snack)
+                            "Insights" -> Page { ReportsPanel(model, view) }
+                            "Search" -> SearchPage(view, ::openPage)
+                            else -> SettingsPage(model, view) { openPage(it) }
+                        }
                     }
                 }
             }
@@ -318,44 +448,84 @@ private fun MainPages(
 
     fun saveMerchantRule(pattern: String, category: String, bucket: String, account: String?) {
         model.act(successMessage = "Category rule saved") {
-            val existing = data.categoryRules.firstOrNull {
-                it.pattern.equals(pattern.trim(), true) && it.matchType == "EXACT" && it.accountId == account
-            }
-            model.repo.saveCategoryRule(CategoryRule(existing?.id ?: FinanceRepository.id(), pattern,
-                "EXACT", category, bucket, account, existing?.createdAt ?: System.currentTimeMillis()))
+            val existing =
+                data.categoryRules.firstOrNull {
+                    it.pattern.equals(pattern.trim(), true) &&
+                        it.matchType == "EXACT" &&
+                        it.accountId == account
+                }
+            model.repo.saveCategoryRule(
+                CategoryRule(
+                    existing?.id ?: FinanceRepository.id(),
+                    pattern,
+                    "EXACT",
+                    category,
+                    bucket,
+                    account,
+                    existing?.createdAt ?: System.currentTimeMillis(),
+                )
+            )
         }
     }
     if (quickAdd)
-        QuickAddSheet(model, view, data.categoryRules.map { it.suggestion() }, busy,
-            dismiss = { quickAdd = false },
-            edit = { draft ->
-                quickDraftValues = draft.savedValues()
-                quickAdd = false
-                txKind = "EXPENSE"
-                payCommitId = null
-                form = "transaction"
-            }, action = { action ->
-                quickAdd = false
-                quickDraftValues = null
-                when (action) {
-                    QuickAddAction.PASTE -> { alertText = ""; form = "paste" }
-                    QuickAddAction.SCAN -> form = "scan"
-                    QuickAddAction.INCOME, QuickAddAction.TRANSFER -> {
-                        txKind = action.name
-                        payCommitId = null
-                        form = "transaction"
+        quickAddState.SaveableStateProvider("quickAdd") {
+            QuickAddSheet(
+                model,
+                view,
+                data.categoryRules.map { it.suggestion() },
+                busy,
+                dismiss = {
+                    quickAdd = false
+                    quickDraftValues = null
+                    quickAddState.removeState("quickAdd")
+                },
+                resumedDraft = quickDraftValues?.let(QuickAddDraft::fromSaved),
+                edit = { draft ->
+                    returnToQuickAdd = true
+                    quickDraftValues = draft.savedValues()
+                    quickAdd = false
+                    txKind = "EXPENSE"
+                    payCommitId = null
+                    form = "transaction"
+                },
+                action = { action ->
+                    quickAdd = false
+                    quickDraftValues = null
+                    returnToQuickAdd = false
+                    quickAddState.removeState("quickAdd")
+                    when (action) {
+                        QuickAddAction.PASTE -> {
+                            alertText = ""
+                            form = "paste"
+                        }
+                        QuickAddAction.SCAN -> form = "scan"
+                        QuickAddAction.INCOME,
+                        QuickAddAction.TRANSFER -> {
+                            cashOut = false
+                            txKind = action.name
+                            payCommitId = null
+                            form = "transaction"
+                        }
                     }
-                }
-            }, saveRule = ::saveMerchantRule)
+                },
+                saveRule = ::saveMerchantRule,
+            )
+        }
 
-    if (form == "statementImport") StatementImportSheet(model, data, statementUri, busy) { statementUri = null; form = null }
+    if (form == "statementImport")
+        StatementImportSheet(model, data, statementUri, busy) {
+            statementUri = null
+            form = null
+        }
 
-    if (form == "paste") AlertCaptureSheet(alertText, data, today, close = { form = null }) { kind, draft ->
-        quickDraftValues = draft.savedValues()
-        txKind = kind
-        payCommitId = null
-        form = "transaction"
-    }
+    if (form == "paste")
+        AlertCaptureSheet(alertText, data, today, close = { form = null }) { kind, draft ->
+            quickDraftValues = draft.savedValues()
+            cashOut = false
+            txKind = kind
+            payCommitId = null
+            form = "transaction"
+        }
 
     if (form == "scan")
         AlertDialog(
@@ -437,14 +607,34 @@ private fun MainPages(
                 payable,
                 busy,
                 initialAccountId = scope,
+                cashOut = cashOut && txKind == "TRANSFER",
                 initialDraft = quickDraftValues?.let(QuickAddDraft::fromSaved),
                 rules = data.categoryRules.map { it.suggestion() },
                 saveRule = ::saveMerchantRule,
+                returnDraft =
+                    if (returnToQuickAdd)
+                        ({ draft ->
+                            quickDraftValues = draft.savedValues()
+                            form = null
+                            payCommitId = null
+                            quickAdd = true
+                            returnToQuickAdd = false
+                        })
+                    else null,
             ) {
                 quickDraftValues = null
+                returnToQuickAdd = false
+                quickAddState.removeState("quickAdd")
                 form = null
                 payCommitId = null
             }
     }
-    MainForms(model, data, scope, busy, form) { form = it }
+    MainForms(model, data, scope, busy, form) {
+        if(it == "planIncome" || it == "planRecurring") {
+            planTab = if(it == "planIncome") "Income" else "Recurring"
+            planJump++
+            tab = "Plan"
+            form = null
+        } else form = it
+    }
 }

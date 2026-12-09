@@ -45,6 +45,8 @@ internal fun NavigationSelectionIcon(
 internal fun NavigationSelectionLabel(text: String, selected: Boolean) {
     Text(
         text,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         color =
             if (selected) MaterialTheme.colorScheme.primary

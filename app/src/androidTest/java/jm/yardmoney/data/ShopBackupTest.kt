@@ -56,11 +56,26 @@ class ShopBackupTest {
                 )
             app.repository.saveShoppingList(list, listOf(item))
             val accountId = app.repository.dao.readAccounts().first().account.id
-            val rule = CategoryRule("backup-rule", "Rice", "CONTAINS", "Groceries", "NEEDS", accountId, 1)
+            val rule =
+                CategoryRule("backup-rule", "Rice", "CONTAINS", "Groceries", "NEEDS", accountId, 1)
             app.repository.saveCategoryRule(rule)
+            app.repository.addCommitment(
+                "Timed backup bill",
+                "BILL",
+                12300,
+                app.repository.today,
+                frequency = "MONTHLY",
+                dueTime = "15:45",
+                submissionKey = "backup-timed-bill",
+                accountId = accountId,
+            )
             val current = backup.export(password())
             backup.restore(current, password())
             assertEquals(item, app.repository.dao.readShoppingItems().single { it.id == item.id })
+            assertEquals("15:45", app.repository.dao.template("backup-timed-bill")?.dueTime)
+            val restoredTimes =
+                app.repository.dao.templates().filter { it.id == "backup-timed-bill" }
+            assertEquals(1, restoredTimes.size)
             assertEquals(rule, app.repository.dao.readCategoryRules().single { it.id == rule.id })
             val clear = BackupCipher.decrypt(current, password())
             val json =
@@ -69,11 +84,20 @@ class ShopBackupTest {
                 } finally {
                     clear.fill(0)
                 }
-            assertEquals(5, json.getInt("version"))
+            assertEquals(7, json.getInt("version"))
             assertEquals(0, json.getJSONObject("images").length())
             json.put("version", 2)
+            json.remove("recurring_groups")
+            json.getJSONArray("profile").let { rows -> for(i in 0 until rows.length()) listOf("grossMinor", "actualNetMinor", "incomeFrequency", "spendingPeriod").forEach { rows.getJSONObject(i).remove(it) } }
+            json.getJSONArray("bill_templates").let { rows -> for(i in 0 until rows.length()) listOf("bucket", "category", "groupName", "notes", "customDays", "deleted").forEach { rows.getJSONObject(i).remove(it) } }
+            listOf("commitments", "bill_templates").forEach { table ->
+                val rows = json.getJSONArray(table)
+                for (i in 0 until rows.length()) rows.getJSONObject(i).remove("dueTime")
+            }
             json.remove("category_rules")
-            listOf("import_batches", "import_records", "import_mappings").forEach { json.remove(it) }
+            listOf("import_batches", "import_records", "import_mappings").forEach {
+                json.remove(it)
+            }
             val lists = json.getJSONArray("shopping_lists")
             for (i in 0 until lists.length()) lists.getJSONObject(i).remove("createdDate")
             val items = json.getJSONArray("shopping_items")

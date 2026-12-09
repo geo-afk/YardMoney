@@ -1,13 +1,16 @@
 package jm.yardmoney.ui
 
-import androidx.test.espresso.Espresso
-import androidx.test.core.app.ActivityScenario
-import androidx.test.platform.app.InstrumentationRegistry
+import android.os.Build
+import android.view.WindowInsets
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
+import androidx.test.platform.app.InstrumentationRegistry
 import jm.yardmoney.MainActivity
-import jm.yardmoney.YardMoneyApplication
 import jm.yardmoney.Prefs
+import jm.yardmoney.YardMoneyApplication
 import jm.yardmoney.appearancePrefs
 import jm.yardmoney.data.Profile
 import kotlinx.coroutines.runBlocking
@@ -17,33 +20,81 @@ import org.junit.Test
 
 class QuickAddNavigationUiTest {
     @get:Rule val compose = createEmptyComposeRule()
-    @Test fun previewHelpStaysInQuickAddAndOnlyDetailsOpensExpenseForm() = runBlocking {
+
+    private fun closeKeyboardAndWait() {
+        Espresso.closeSoftKeyboard()
+        // Back dismisses the keyboard before the dialog. Wait for actual inset state,
+        // since Compose idleness alone does not wait for the platform IME transition.
+        if (Build.VERSION.SDK_INT >= 30) {
+            compose.waitUntil(5000) {
+                var visible = false
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    visible =
+                        WindowInspector.getGlobalWindowViews().any {
+                            it.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+                        }
+                }
+                !visible
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun previewHelpStaysInQuickAddAndOnlyDetailsOpensExpenseForm() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        check(context.packageName == "jm.yardmoney.testhost") { "Use the isolated test installation." }
+        check(context.packageName == "jm.yardmoney.testhost") {
+            "Use the isolated test installation."
+        }
         val app = context.applicationContext as YardMoneyApplication
         val prefs = app.appearancePrefs()
         val locked = prefs.getBoolean(Prefs.LOCK, false)
         prefs.edit().putBoolean(Prefs.LOCK, false).commit()
         if (app.repository.dao.getProfile() == null) {
             val today = app.repository.today
-            app.repository.onboard(Profile(name = "Navigation test", typicalNetMinor = 0, frequency = "MONTHLY",
-                nextPayday = today.plusDays(14).toString(), anchorDay = 20, secondDay = 28,
-                needsBp = 5000, wantsBp = 3000, savingsBp = 2000,
-                periodStart = today.toString(), budgetIncomeMinor = 0), 1000000)
+            app.repository.onboard(
+                Profile(
+                    name = "Navigation test",
+                    typicalNetMinor = 0,
+                    frequency = "MONTHLY",
+                    nextPayday = today.plusDays(14).toString(),
+                    anchorDay = 20,
+                    secondDay = 28,
+                    needsBp = 5000,
+                    wantsBp = 3000,
+                    savingsBp = 2000,
+                    periodStart = today.toString(),
+                    budgetIncomeMinor = 0,
+                ),
+                1000000,
+            )
         }
         val account = app.repository.dao.readAccounts().first().account
         val before = app.repository.dao.readTransactions().size
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Quick Add").fetchSemanticsNodes().size == 1 }
-                for ((label, route) in listOf("Income" to "INCOME", "Transfer" to "TRANSFER",
-                    "Scan receipt" to "SCAN", "Paste alert text" to "PASTE")) {
+                compose.waitUntil(10000) {
+                    compose
+                        .onAllNodesWithContentDescription("Quick Add")
+                        .fetchSemanticsNodes()
+                        .size == 1
+                }
+                for ((label, route) in
+                    listOf(
+                        "Income" to "INCOME",
+                        "Transfer" to "TRANSFER",
+                        "Scan receipt" to "SCAN",
+                        "Paste alert text" to "PASTE",
+                    )) {
                     for (icon in listOf(false, true)) {
                         compose.onNodeWithContentDescription("Quick Add").performClick()
                         // Home also has a Scan receipt action; target the Quick Add dialog.
                         val option = compose.onNode(hasText(label) and hasAnyAncestor(isDialog()))
                         option.performScrollTo()
-                        if (icon) compose.onNodeWithTag("Quick Add $route icon", useUnmergedTree = true).performTouchInput { click() }
+                        if (icon)
+                            compose
+                                .onNodeWithTag("Quick Add $route icon", useUnmergedTree = true)
+                                .performTouchInput { click() }
                         else option.performTouchInput { click() }
                         when (route) {
                             "SCAN" -> {
@@ -64,23 +115,25 @@ class QuickAddNavigationUiTest {
                             }
                         }
                         compose.waitForIdle()
-                        if (compose.onAllNodesWithText("Discard").fetchSemanticsNodes().isNotEmpty())
+                        if (
+                            compose.onAllNodesWithText("Discard").fetchSemanticsNodes().isNotEmpty()
+                        )
                             compose.onNodeWithText("Discard").performClick()
                         compose.onNodeWithContentDescription("Quick Add").assertIsDisplayed()
                         assertEquals(before, app.repository.dao.readTransactions().size)
                     }
                 }
                 compose.onNodeWithContentDescription("Quick Add").performClick()
-                compose.onNodeWithText("What did you spend?").performTextInput("taxi 600 ${account.name} yesterday")
-                compose.onNodeWithText("Amount: 600.00").assertExists().performClick()
-                compose.onNodeWithText("About amount").assertIsDisplayed()
+                compose
+                    .onNodeWithText("What did you spend?")
+                    .performTextInput("taxi 600 ${account.name} yesterday")
+                compose.onNodeWithText("Amount").assertTextContains("600.00")
+                compose.onNodeWithText("More details").assertDoesNotExist()
                 compose.onNodeWithText("Record money").assertDoesNotExist()
-                compose.onNodeWithText("Got it").performClick()
-                compose.onNodeWithText("More details").performScrollTo().performClick()
-                compose.onNodeWithText("Record money").assertIsDisplayed()
-                compose.onNode(hasSetTextAction() and hasText("600.00")).assertExists()
                 assertEquals(before, app.repository.dao.readTransactions().size)
             }
-        } finally { prefs.edit().putBoolean(Prefs.LOCK, locked).commit() }
+        } finally {
+            prefs.edit().putBoolean(Prefs.LOCK, locked).commit()
+        }
     }
 }

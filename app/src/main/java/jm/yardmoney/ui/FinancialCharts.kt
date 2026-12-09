@@ -1,11 +1,9 @@
 package jm.yardmoney.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,154 +26,6 @@ internal fun bucketCategories(
         .groupBy { it.category }
         .map { (category, rows) -> category to Money.sum(rows.map { it.amountMinor }) }
         .sortedByDescending { it.second }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun BudgetOverview(
-    data: FinanceSnapshot,
-    today: LocalDate,
-    onChangeSplit: (() -> Unit)? = null,
-) {
-    val profile = data.ledger.profile ?: return
-    val current =
-        remember(data.ledger.transactions, profile.periodStart, today) {
-            data.ledger.transactions.filter {
-                it.date >= profile.periodStart && it.date <= today.toString()
-            }
-        }
-    // Switching chart tabs does not change the ledger; keep arithmetic off that transition.
-    val usage =
-        remember(data.ledger, data.splits, data.accountEntries, data.savingsAccountIds, today) {
-            budgetUsage(data, today)
-        }
-    val income = usage.income
-    val shares = listOf(profile.needsBp, profile.wantsBp, profile.savingsBp)
-    val allocation = usage.allocation
-    val colors = chartColors()
-    val labels = listOf("Needs", "Wants", "Savings")
-    val motion = LocalMotion.current
-    var selected by rememberSaveable { mutableIntStateOf(0) }
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(
-                "Your money, with a purpose",
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                if (income == 0L)
-                    "Record income to fund this plan. Your target percentages stay in place."
-                else
-                    "Allocated from " +
-                        Money.format(income) +
-                        " received this pay period. Transfers are excluded.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val track = MaterialTheme.colorScheme.surfaceContainerHighest
-            AllocationDonut(shares, allocation, usage.used)
-            if (onChangeSplit != null)
-                OutlinedButton(onClick = onChangeSplit, shape = MaterialTheme.shapes.small) {
-                    Text("Change percentages")
-                }
-            HorizontalDivider()
-            Text(
-                "Recorded activity",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                labels.forEachIndexed { index, label ->
-                    SegmentedButton(
-                        selected = selected == index,
-                        onClick = { selected = index },
-                        shape =
-                            SegmentedButtonDefaults.itemShape(
-                                index,
-                                labels.size,
-                                MaterialTheme.shapes.small,
-                            ),
-                        icon = {},
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-            AnimatedContent(
-                selected,
-                transitionSpec = { motion.transition() },
-                label = "Bucket activity",
-            ) { index ->
-                val categories =
-                    remember(data.splits, current, index) {
-                        bucketCategories(
-                            data.splits,
-                            current,
-                            listOf("NEEDS", "WANTS", "SAVINGS")[index],
-                        )
-                    }
-                val used = usage.used[index]
-                val remaining = allocation[index] - used
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AmountRow(
-                        if (index == 2) "Spent and net saved" else "Spending less refunds",
-                        used,
-                    )
-                    AmountRow(
-                        if (remaining < 0) "Over target" else "Remaining target",
-                        if (remaining < 0) -remaining else remaining,
-                    )
-                    val progress by
-                        animateFloatAsState(
-                            if (allocation[index] > 0)
-                                (used.toDouble() / allocation[index]).toFloat().coerceIn(0f, 1f)
-                            else 0f,
-                            animationSpec = motion.floatSpec(),
-                            label = "Budget progress",
-                        )
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = colors[index],
-                        trackColor = track,
-                        modifier = Modifier.fillMaxWidth().height(12.dp),
-                    )
-                    if (categories.isEmpty())
-                        Text(
-                            "No spending recorded for " +
-                                labels[index].lowercase() +
-                                " this pay period.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    else ChartBars(categories, listOf(colors[index]), categoryColors = true)
-                    if (index == 2) {
-                        Text("Goal savings", style = MaterialTheme.typography.titleSmall)
-                        if (data.ledger.goals.isEmpty())
-                            Text("Add a savings goal in Plan to track contributions.")
-                        data.ledger.goals.forEach { goal ->
-                            AmountRow(goal.goal.name, goal.savedMinor)
-                            LinearProgressIndicator(
-                                progress = {
-                                    if (goal.goal.targetMinor > 0)
-                                        (goal.savedMinor.toDouble() / goal.goal.targetMinor)
-                                            .toFloat()
-                                            .coerceIn(0f, 1f)
-                                    else 0f
-                                },
-                                modifier = Modifier.fillMaxWidth().height(12.dp),
-                                color = colors[index],
-                            )
-                            Text(
-                                "Target " + Money.format(goal.goal.targetMinor),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Text(
-                            "Goal balances include recorded contributions across all periods. Savings transfers are separate from spending.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

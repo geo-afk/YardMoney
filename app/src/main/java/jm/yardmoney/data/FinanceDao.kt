@@ -114,6 +114,12 @@ interface FinanceDao {
     @Query("SELECT * FROM bill_templates WHERE id=:id")
     suspend fun template(id: String): BillTemplate?
 
+    @Query("SELECT * FROM recurring_groups ORDER BY name") suspend fun recurringGroups(): List<RecurringGroup>
+    @Upsert suspend fun put(group: RecurringGroup)
+    @Query("SELECT * FROM bill_templates WHERE deleted=0") suspend fun allTemplates(): List<BillTemplate>
+    @Update suspend fun update(template: BillTemplate)
+    @Query("SELECT * FROM settlements") suspend fun readSettlements(): List<Settlement>
+
     @Insert suspend fun insert(template: BillTemplate)
 
     @Query("UPDATE bill_templates SET active=0 WHERE id=:id") suspend fun stopTemplate(id: String)

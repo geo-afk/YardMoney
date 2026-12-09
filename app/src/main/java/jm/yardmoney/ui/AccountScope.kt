@@ -53,6 +53,7 @@ internal fun scopedFinance(data: FinanceSnapshot, accountId: String?): FinanceSn
                     rows.firstOrNull { it.accountId == accountId } ?: rows.first()
                 },
         accountEntries = data.accountEntries.filter { it.transactionId in ids },
+        templates = data.templates.filter { it.accountId == accountId },
         contributions = contributions,
         receiptItems = items,
         savingsAccountIds =

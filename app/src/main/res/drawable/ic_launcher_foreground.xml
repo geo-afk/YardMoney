@@ -1,12 +1,37 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Same Y mark as before, kept inside the 66dp adaptive-icon safe zone. -->
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <!-- Center the SVG artwork within the adaptive launcher viewport. -->
+    <group android:translateX="256" android:translateY="256">
     <path
-        android:pathData="M31,30L54,55L77,30M54,55L54,80"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M625.130984,234.148636A300,300 0 0,1 685.069421,757.044844"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#3DDC97"
+        android:strokeWidth="96"
         android:strokeLineCap="round"
-        android:strokeWidth="9" />
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M464.676292,808.243931A300,300 0 0,1 221.755747,587.883290"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#6AA7FF"
+        android:strokeWidth="96"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M251.298878,363.558344A300,300 0 0,1 397.984550,234.510402"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#B58CFF"
+        android:strokeWidth="96"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M420,380L512,510L604,380M512,510V650"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#EAF3EE"
+        android:strokeWidth="64"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    </group>
 </vector>

@@ -1,11 +1,8 @@
 package jm.yardmoney.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -119,26 +116,43 @@ class ActivityAndEntryUiTest {
                 tx("Transfer record", "TRANSFER", 5000),
                 tx("Correction record", "ADJUSTMENT", -250),
             )
-        compose.setContent {
-            YardTheme {
-                Surface {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        ActivityExplorer(rows, today.minusDays(1), today) { selected ->
-                            selected.forEach { Text(it.description) }
-                        }
-                    }
-                }
-            }
+        val base = homeFixture()
+        val snapshot =
+            base.copy(
+                ledger =
+                    base.ledger.copy(
+                        profile =
+                            requireNotNull(base.ledger.profile)
+                                .copy(
+                                    periodStart = today.minusDays(1).toString(),
+                                    nextPayday = today.plusDays(14).toString(),
+                                ),
+                        transactions = rows,
+                        commitments = emptyList(),
+                        goals = emptyList(),
+                    ),
+                accountEntries = emptyList(),
+                splits = emptyList(),
+            )
+        compose.setContent { YardTheme { Surface { ActivityPage(snapshot, today, {}, {}) } } }
+        fun chooseType(label: String) {
+            compose
+                .onNodeWithTag("Activity type filters")
+                .performScrollTo()
+                .performScrollToIndex(recordKinds.values.indexOf(label))
+            compose.onNodeWithText(label).performClick().assertIsSelected()
         }
         compose.onNodeWithText("Food record").assertExists()
-        compose.onNodeWithText("Transfers").performScrollTo().performClick()
+        chooseType("Transfers")
         compose.onNodeWithText("Food record").assertDoesNotExist()
         compose.onNodeWithText("Transfer record").assertExists()
-        compose.onNodeWithText("Adjustments").performScrollTo().performClick()
+        chooseType("Adjustments")
         compose.onNodeWithText("Transfer record").assertDoesNotExist()
         compose.onNodeWithText("Correction record").assertExists()
-        compose.onNode(hasContentDescription("J$-2.50", substring = true)).assertExists()
-        compose.onNodeWithText("Income").performScrollTo().performClick()
+        compose
+            .onNodeWithTag("Activity line graph")
+            .assert(hasContentDescription("J$-2.50", substring = true))
+        chooseType("Income")
         compose.onNodeWithText("No income in this date range.").assertExists()
         compose.onNodeWithText("Correction record").assertDoesNotExist()
     }

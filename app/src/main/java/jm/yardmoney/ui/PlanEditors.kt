@@ -20,6 +20,7 @@ internal fun ReservationEditor(
     existing: CommitmentBalance?,
     initialAccountId: String?,
     busy: Boolean,
+    recurring: Boolean = false,
     close: () -> Unit,
 ) {
     val original = existing?.commitment
@@ -31,7 +32,9 @@ internal fun ReservationEditor(
         }
     var due by rememberSaveable(original?.id) { mutableStateOf(original?.dueDate ?: "") }
     var kind by rememberSaveable(original?.id) { mutableStateOf(original?.kind ?: "BILL") }
-    var repeat by rememberSaveable(original?.id) { mutableStateOf("ONCE") }
+    var repeat by
+        rememberSaveable(original?.id) { mutableStateOf(if (recurring) "MONTHLY" else "ONCE") }
+    var dueTime by rememberSaveable(original?.id) { mutableStateOf(original?.dueTime ?: "09:00") }
     var account by
         rememberSaveable(original?.id) {
             mutableStateOf(
@@ -43,9 +46,14 @@ internal fun ReservationEditor(
         name.isNotBlank() &&
             runCatching { Money.positive(amount) >= (existing?.fulfilledMinor ?: 0L) }
                 .getOrDefault(false) &&
-            (due.isBlank() || runCatching { LocalDate.parse(due) }.isSuccess)
+            (if (repeat == "ONCE") due.isBlank() || runCatching { LocalDate.parse(due) }.isSuccess
+            else
+                runCatching { LocalDate.parse(due) >= model.repo.today.minusYears(1) }
+                    .getOrDefault(false)) &&
+            runCatching { java.time.LocalTime.parse(dueTime) }.isSuccess
     MoneyEntrySheet(
-        if (original == null) "Reserve money" else "Edit this reservation",
+        if (original == null && recurring) "Add recurring payment"
+        else if (original == null) "Reserve money" else "Edit this reservation",
         "Save reservation",
         busy,
         valid,
@@ -58,6 +66,7 @@ internal fun ReservationEditor(
                         Money.positive(amount),
                         due.takeIf { it.isNotBlank() }?.let(LocalDate::parse),
                         frequency = repeat,
+                        dueTime = dueTime,
                         submissionKey = key,
                         accountId = account.ifBlank { null },
                     )
@@ -68,6 +77,7 @@ internal fun ReservationEditor(
                         Money.positive(amount),
                         due.takeIf { it.isNotBlank() }?.let(LocalDate::parse),
                         accountId = account.ifBlank { null },
+                        dueTime = dueTime,
                     )
             }
         },
@@ -78,13 +88,26 @@ internal fun ReservationEditor(
                 amount != (original?.amountMinor?.let(Money::input) ?: "") ||
                 due != (original?.dueDate ?: "") ||
                 account != (original?.accountId ?: initialAccountId ?: "") ||
-                repeat != "ONCE" ||
+                repeat != (if (recurring) "MONTHLY" else "ONCE") ||
+                dueTime != (original?.dueTime ?: "09:00") ||
                 kind != (original?.kind ?: "BILL"),
     ) {
         IdentityBadge(categoryIdentity(name.ifBlank { "Bills" }))
         Field("Name", name) { name = it }
         MoneyField("Amount (J$)", amount, prominent = true) { amount = it }
-        DateDropdown("Due date (YYYY-MM-DD; optional)", due, optional = true) { due = it }
+        DateDropdown(
+            if (repeat == "ONCE") "Due date (optional)" else "First payment date",
+            due,
+            optional = repeat == "ONCE",
+            window = DateWindow.Any,
+        ) {
+            due = it
+        }
+        DueTimePicker(dueTime) { dueTime = it }
+        Text(
+            "Due time uses Jamaica time. Payments stay reserved until you record them as paid.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         IdentityPicker(
             "Funding account",
             account,
@@ -109,7 +132,19 @@ internal fun ReservationEditor(
         }
         if (original == null) {
             Choice("Kind", kind, listOf("BILL", "SAVINGS", "DEBT", "RESERVE")) { kind = it }
-            Choice("Repeat", repeat, listOf("ONCE", "WEEKLY", "FORTNIGHTLY", "MONTHLY")) {
+            DropdownField(
+                "Repeat period",
+                repeat,
+                linkedMapOf(
+                    "ONCE" to "One time",
+                    "DAILY" to "Every day",
+                    "WEEKLY" to "Every week",
+                    "FORTNIGHTLY" to "Every 2 weeks",
+                    "MONTHLY" to "Every month",
+                    "QUARTERLY" to "Every 3 months",
+                    "YEARLY" to "Every year",
+                ),
+            ) {
                 repeat = it
             }
         } else {

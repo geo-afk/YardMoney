@@ -66,6 +66,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.5.2")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("androidx.biometric:biometric:1.1.0")
     constraints {

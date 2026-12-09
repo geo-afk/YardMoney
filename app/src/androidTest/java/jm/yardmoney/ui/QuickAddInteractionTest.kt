@@ -23,82 +23,90 @@ class QuickAddInteractionTest {
     private val repeated = mutableListOf<Boolean>()
     private var busy by mutableStateOf(false)
     private var draft by mutableStateOf(QuickAddDraft())
-    private val repeat = RepeatExpense("Bus", 60000, "Transport", "NEEDS", "cash", LocalDate.of(2026, 10, 6))
+    private val repeat =
+        RepeatExpense("Bus", 60000, "Transport", "NEEDS", "cash", LocalDate.of(2026, 10, 6))
 
     private fun render() {
         compose.setContent {
-            YardTheme { Surface {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    QuickAddContent("", draft, listOf(IdentityOption("cash", "Cash")),
-                        listOf(IdentityOption("Transport", "Transport")), listOf(repeat), emptyList(),
-                        busy, true, {}, { draft = it }, { _, editing -> repeated += editing },
-                        { saves++ }, { edits++ }, { actions += it })
+            YardTheme {
+                Surface {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        QuickAddContent(
+                            "",
+                            draft,
+                            listOf(IdentityOption("cash", "Cash")),
+                            listOf(IdentityOption("Transport", "Transport")),
+                            listOf(repeat),
+                            emptyList(),
+                            busy,
+                            true,
+                            {},
+                            { draft = it },
+                            { _, editing -> repeated += editing },
+                            { saves++ },
+                            { actions += it },
+                        )
+                    }
                 }
-            } }
-        }
-    }
-
-    @Test fun everyPreviewLabelAndHelpIconOpensOnlyItsOwnHelp() {
-        render()
-        for (populated in listOf(false, true)) {
-            compose.runOnIdle {
-                draft = if (populated) QuickAddDraft("600.00", "Bus", "Transport", "NEEDS", "cash", "2026-10-06") else QuickAddDraft()
-            }
-            for ((field, value) in listOf("Amount" to "600.00", "Category" to "Transport", "Account" to "Cash", "Date" to "2026-10-06")) {
-                val label = "$field: ${if (populated) value else "Not specified"}"
-                compose.onNodeWithText(label).performScrollTo().performTouchInput { click() }
-                compose.onNodeWithText("About ${field.lowercase()}").assertIsDisplayed()
-                compose.onNodeWithText("Got it").performClick()
-                compose.onNodeWithText(label).performScrollTo()
-                compose.onNodeWithTag("Quick Add help $field", useUnmergedTree = true).performTouchInput { click() }
-                compose.onNodeWithText("About ${field.lowercase()}").assertIsDisplayed()
-                compose.onNodeWithText("Got it").performClick()
-                assertEquals(0, edits)
-                assertEquals(0, saves)
-                assertTrue(actions.isEmpty())
             }
         }
     }
 
-    @Test fun everyActionIconAndLabelDispatchesExactlyItsOwnAction() {
+    @Test
+    fun smartLineHelpOpensWithoutDuplicatingFields() {
         render()
-        for ((label, expected) in listOf("Income" to QuickAddAction.INCOME,
-            "Transfer" to QuickAddAction.TRANSFER, "Scan receipt" to QuickAddAction.SCAN,
-            "Paste alert text" to QuickAddAction.PASTE)) {
+        compose
+            .onNodeWithContentDescription(
+                "Information: Try taxi 600 cash yesterday. The line fills the fields below. Nothing is saved until you confirm."
+            )
+            .performClick()
+        compose.onNodeWithText("Smart line").assertIsDisplayed()
+        compose.onNodeWithText("Got it").performClick()
+        compose.onNodeWithText("More details").assertDoesNotExist()
+    }
+
+    @Test
+    fun everyActionIconAndLabelDispatchesExactlyItsOwnAction() {
+        render()
+        for ((label, expected) in
+            listOf(
+                "Income" to QuickAddAction.INCOME,
+                "Transfer" to QuickAddAction.TRANSFER,
+                "Scan receipt" to QuickAddAction.SCAN,
+                "Paste alert text" to QuickAddAction.PASTE,
+            )) {
             compose.onNodeWithText(label).performScrollTo().performTouchInput { click() }
             assertEquals(listOf(expected), actions)
             actions.clear()
-            compose.onNodeWithTag("Quick Add ${expected.name} icon", useUnmergedTree = true).performTouchInput { click() }
+            compose
+                .onNodeWithTag("Quick Add ${expected.name} icon", useUnmergedTree = true)
+                .performTouchInput { click() }
             assertEquals(listOf(expected), actions)
             actions.clear()
             assertEquals(0, edits)
             assertEquals(0, saves)
         }
-        compose.onNodeWithText("More details").performScrollTo().performTouchInput { click() }
-        compose.onNodeWithTag("Quick Add details icon", useUnmergedTree = true).performTouchInput { click() }
-        assertEquals(2, edits)
-        assertTrue(actions.isEmpty())
+        compose.onNodeWithText("More details").assertDoesNotExist()
         compose.onNodeWithText("Save expense").performScrollTo().performClick()
         assertEquals(1, saves)
-        assertEquals(2, edits)
+        assertEquals(0, edits)
     }
 
-    @Test fun repeatTapPrefillsWhileLongPressRequestsEditing() {
+    @Test
+    fun repeatTapPrefillsWithoutOpeningAnotherEditor() {
         render()
-        val chip = compose.onNodeWithContentDescription("Bus · ${Money.format(60000)}")
-        chip.performScrollTo().performTouchInput { click() }
+        compose.onNodeWithText("Bus · " + Money.format(60000)).performScrollTo().performClick()
         assertEquals(listOf(false), repeated)
-        chip.performTouchInput { longClick() }
-        assertEquals(listOf(false, true), repeated)
-        assertEquals(0, edits)
         assertEquals(0, saves)
         assertTrue(actions.isEmpty())
     }
 
-    @Test fun editingFieldsDoesNotNavigateAndBusyDisablesActions() {
+    @Test
+    fun editingFieldsDoesNotNavigateAndBusyDisablesActions() {
         draft = QuickAddDraft(date = "2026-10-06")
         render()
-        compose.onNodeWithContentDescription("Amount").performScrollTo().performTextInput("42.50")
+        compose.onNodeWithText("Amount").performScrollTo().performTextInput("42.50")
+        compose.onNodeWithText("Optional fields").performScrollTo().performClick()
         compose.onNodeWithText("Description").performScrollTo().performTextInput("Lunch")
         compose.onNodeWithContentDescription("Open date selector").performScrollTo().performClick()
         compose.onNodeWithText("Use this date").performClick()
@@ -117,7 +125,14 @@ class QuickAddInteractionTest {
         assertEquals(0, edits)
         assertTrue(actions.isEmpty())
         compose.runOnIdle { busy = true }
-        for (label in listOf("Income", "Transfer", "Scan receipt", "Paste alert text", "More details", "Save expense")) {
+        for (label in
+            listOf(
+                "Income",
+                "Transfer",
+                "Scan receipt",
+                "Paste alert text",
+                "Save expense",
+            )) {
             compose.onNodeWithText(label).performScrollTo().assertIsNotEnabled()
         }
     }

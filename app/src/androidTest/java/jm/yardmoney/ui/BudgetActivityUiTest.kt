@@ -1,10 +1,6 @@
 package jm.yardmoney.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import java.time.LocalDate
@@ -73,25 +69,19 @@ class BudgetActivityUiTest {
                     TransactionSplit("a", "food", "Food", "NEEDS", 1000),
                     TransactionSplit("b", "fun", "Leisure", "WANTS", 500),
                 ),
-                emptyList(),
+                listOf(
+                    CategoryLimit("food", "Food", "NEEDS", 5000),
+                    CategoryLimit("fun", "Leisure", "WANTS", 3000),
+                ),
             )
         compose.setContent {
-            YardTheme {
-                Surface {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        BudgetOverview(data, LocalDate.of(2026, 10, 2))
-                    }
-                }
-            }
+            YardTheme { Surface { PlanPage(data, LocalDate.of(2026, 10, 2), null, {}) } }
         }
-        compose.onNodeWithText("Food").assertExists()
-        compose.onNode(hasText("Wants") and hasClickAction()).performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Food").assertDoesNotExist()
-        compose.onNodeWithText("Leisure").performScrollTo().assertIsDisplayed()
-        compose.onNode(hasText("Savings") and hasClickAction()).performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Goal savings").assertExists()
-        compose.onNodeWithText("Leisure").assertDoesNotExist()
+        compose.onNodeWithText("Needs · 50%").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Wants · 30%").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Savings · 20%").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Food · J$50").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Leisure · J$30").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Create a savings goal").performScrollTo().assertIsDisplayed()
     }
 }

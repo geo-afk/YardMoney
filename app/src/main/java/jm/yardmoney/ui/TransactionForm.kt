@@ -2,6 +2,7 @@ package jm.yardmoney.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -12,8 +13,8 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import jm.yardmoney.AppModel
 import jm.yardmoney.core.*
-import kotlinx.coroutines.launch
 import jm.yardmoney.data.*
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun TransactionForm(
@@ -24,29 +25,51 @@ internal fun TransactionForm(
     busy: Boolean,
     initialAccountId: String? = null,
     initialDraft: QuickAddDraft? = null,
+    cashOut: Boolean = false,
     rules: List<CategorySuggestion> = emptyList(),
     saveRule: ((String, String, String, String?) -> Unit)? = null,
+    returnDraft: ((QuickAddDraft) -> Unit)? = null,
     close: () -> Unit,
 ) {
     val key = rememberSaveable { FinanceRepository.id() }
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     val remaining =
         data.ledger.commitments.find { it.commitment.id == commitment?.id }?.remainingMinor
-    var amount by rememberSaveable { mutableStateOf(initialDraft?.amount ?: remaining?.let(Money::input) ?: "") }
-    var date by rememberSaveable { mutableStateOf(initialDraft?.date ?: model.repo.today.toString()) }
-    var description by rememberSaveable { mutableStateOf(initialDraft?.description ?: commitment?.name ?: "") }
-    var category by rememberSaveable { mutableStateOf(initialDraft?.category ?: "Other") }
-    var bucket by rememberSaveable { mutableStateOf(initialDraft?.bucket ?: "NEEDS") }
+    var amount by rememberSaveable {
+        mutableStateOf(initialDraft?.amount ?: remaining?.let(Money::input) ?: "")
+    }
+    var date by rememberSaveable {
+        mutableStateOf(initialDraft?.date ?: model.repo.today.toString())
+    }
+    var description by rememberSaveable {
+        mutableStateOf(initialDraft?.description ?: commitment?.name ?: "")
+    }
+    var category by rememberSaveable { mutableStateOf(initialDraft?.category ?: commitment?.let { templateFor(data, it)?.category } ?: "Other") }
+    var bucket by rememberSaveable { mutableStateOf(initialDraft?.bucket ?: commitment?.let { commitmentBucket(data, it) } ?: "NEEDS") }
     var account by rememberSaveable {
         mutableStateOf(
-            initialDraft?.accountId ?: (commitment?.accountId ?: initialAccountId)?.takeIf { id ->
-                data.ledger.accounts.any { it.account.id == id }
-            } ?: data.ledger.accounts.firstOrNull()?.account?.id.orEmpty()
+            (if (cashOut)
+                data.ledger.accounts.firstOrNull { it.account.kind != "CASH" }?.account?.id
+            else null)
+                ?: initialDraft?.accountId
+                ?: (commitment?.accountId ?: initialAccountId)?.takeIf { id ->
+                    data.ledger.accounts.any { it.account.id == id }
+                }
+                ?: data.ledger.accounts.firstOrNull()?.account?.id.orEmpty()
         )
     }
     var destination by rememberSaveable {
         mutableStateOf(
-            data.ledger.accounts.firstOrNull { it.account.id != account }?.account?.id ?: ""
+            (if (cashOut)
+                    data.ledger.accounts.firstOrNull {
+                        it.account.kind == "CASH" && it.account.id != account
+                    }
+                else null)
+                ?.account
+                ?.id
+                ?: (if (initialDraft?.bucket == "SAVINGS" || commitment?.kind == "SAVINGS") data.ledger.accounts.firstOrNull { it.account.kind == "SAVINGS" && it.account.id != account }?.account?.id else null)
+                ?: data.ledger.accounts.firstOrNull { it.account.id != account }?.account?.id
+                ?: ""
         )
     }
     var goal by rememberSaveable { mutableStateOf("") }
@@ -93,7 +116,9 @@ internal fun TransactionForm(
             .distinct()
             .map { IdentityOption(it, it) }
 
-    var categoryChosen by rememberSaveable { mutableStateOf(!initialDraft?.category.isNullOrBlank()) }
+    var categoryChosen by rememberSaveable {
+        mutableStateOf(!initialDraft?.category.isNullOrBlank())
+    }
     val snack = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
     LaunchedEffect(description, account, rules, kind) {
@@ -112,12 +137,13 @@ internal fun TransactionForm(
     val canSave =
         kind in listOf("EXPENSE", "INCOME", "TRANSFER", "REFUND", "ADJUSTMENT") &&
             validAmount &&
-            runCatching { DateWindow.UpToToday.allows(LocalDate.parse(date), model.repo.today) }.getOrDefault(false) &&
+            runCatching { DateWindow.UpToToday.allows(LocalDate.parse(date), model.repo.today) }
+                .getOrDefault(false) &&
             (kind !in listOf("EXPENSE", "REFUND") || category.isNotBlank()) &&
             account in accounts &&
             (kind != "TRANSFER" || destination in accounts && destination != account)
     MoneyEntrySheet(
-        title = commitment?.name ?: "Record money",
+        title = commitment?.name ?: if (returnDraft != null) "Expense details" else "Record money",
         feedback = { SnackbarHost(snack) },
         action =
             when (kind) {
@@ -129,22 +155,27 @@ internal fun TransactionForm(
             },
         busy = busy,
         canSave = canSave,
-        close = close,
+        close = {
+            if (returnDraft != null)
+                returnDraft(QuickAddDraft(amount, description, category, bucket, account, date))
+            else close()
+        },
         keyValue = amount,
         dirty =
-            listOf(
-                kind,
-                amount,
-                date,
-                description,
-                category,
-                bucket,
-                account,
-                destination,
-                goal,
-                refund,
-                splits,
-            ) != originalFields,
+            returnDraft == null &&
+                listOf(
+                    kind,
+                    amount,
+                    date,
+                    description,
+                    category,
+                    bucket,
+                    account,
+                    destination,
+                    goal,
+                    refund,
+                    splits,
+                ) != originalFields,
         save = {
             model.act(close) {
                 val pieces =
@@ -178,7 +209,19 @@ internal fun TransactionForm(
             }
         },
     ) {
-        if (commitment == null)
+        if (returnDraft != null)
+            TextButton(
+                onClick = {
+                    returnDraft(QuickAddDraft(amount, description, category, bucket, account, date))
+                },
+                enabled = !busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Back to Quick Add")
+            }
+        if (commitment == null && returnDraft == null)
             MoneyEntrySection("Transaction type") {
                 TransactionTypePicker(kind) {
                     kind = it
@@ -238,11 +281,22 @@ internal fun TransactionForm(
                     categoryChosen = true
                     val merchant = description.trim()
                     val chosen = it
-                    if (saveRule != null && merchant.isNotBlank()) uiScope.launch {
-                        if (snack.showSnackbar("Always use $chosen for '$merchant'?", "Always use",
-                            duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed)
-                            saveRule(merchant, chosen, bucket, account.takeIf { it.isNotBlank() })
-                    }
+                    if (saveRule != null && merchant.isNotBlank())
+                        uiScope.launch {
+                            if (
+                                snack.showSnackbar(
+                                    "Always use $chosen for '$merchant'?",
+                                    "Always use",
+                                    duration = SnackbarDuration.Short,
+                                ) == SnackbarResult.ActionPerformed
+                            )
+                                saveRule(
+                                    merchant,
+                                    chosen,
+                                    bucket,
+                                    account.takeIf { it.isNotBlank() },
+                                )
+                        }
                 }
                 Choice("Budget group", bucket, listOf("NEEDS", "WANTS", "SAVINGS")) { bucket = it }
             }

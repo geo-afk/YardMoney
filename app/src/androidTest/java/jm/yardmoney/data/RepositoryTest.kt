@@ -15,6 +15,44 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RepositoryTest {
     @Test
+    fun recurringPaymentsRetainTimeAndDoNotPostAutomatically() = runBlocking {
+        val before = repo.dao.readTransactions().size
+        repo.addCommitment(
+            "Internet",
+            "BILL",
+            5000,
+            repo.today,
+            frequency = "MONTHLY",
+            dueTime = "15:45",
+            submissionKey = "timed-series",
+            accountId = cash,
+        )
+        val first =
+            repo.snapshot.first().ledger.commitments.filter {
+                it.commitment.occurrenceKey.startsWith("timed-series@")
+            }
+        assertTrue(first.isNotEmpty())
+        assertTrue(
+            first.all { it.commitment.dueTime == "15:45" && it.commitment.accountId == cash }
+        )
+        repo.materializeBills()
+        assertEquals(
+            first.size,
+            repo.snapshot.first().ledger.commitments.count {
+                it.commitment.occurrenceKey.startsWith("timed-series@")
+            },
+        )
+        assertEquals(before, repo.dao.readTransactions().size)
+        repo.removeCommitment(first.first().commitment.id)
+        repo.materializeBills()
+        assertFalse(
+            repo.snapshot.first().ledger.commitments.any {
+                it.commitment.occurrenceKey.startsWith("timed-series@")
+            }
+        )
+    }
+
+    @Test
     fun unknownPayAndEmptyOpeningBalanceAreAllowed() = runBlocking {
         db.clearAllTables()
         repo.onboard(

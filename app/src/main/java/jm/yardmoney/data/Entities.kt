@@ -16,6 +16,10 @@ data class Profile(
     val savingsBp: Int,
     val periodStart: String,
     val budgetIncomeMinor: Long,
+    val grossMinor: Long? = null,
+    @ColumnInfo(defaultValue = "'MONTHLY'") val incomeFrequency: String = "MONTHLY",
+    val actualNetMinor: Long? = null,
+    @ColumnInfo(defaultValue = "'MONTHLY'") val spendingPeriod: String = "MONTHLY",
 )
 
 @Entity(tableName = "accounts")
@@ -105,6 +109,7 @@ data class Commitment(
     val dueDate: String?,
     val goalId: String? = null,
     val accountId: String? = null,
+    val dueTime: String? = null,
 )
 
 @Entity(
@@ -138,6 +143,9 @@ data class CommitmentBalance(@Embedded val commitment: Commitment, val fulfilled
         get() = commitment.amountMinor - fulfilledMinor
 }
 
+@Entity(tableName = "recurring_groups")
+data class RecurringGroup(@PrimaryKey val name: String)
+
 @Entity(tableName = "bill_templates")
 data class BillTemplate(
     @PrimaryKey val id: String,
@@ -148,7 +156,14 @@ data class BillTemplate(
     val frequency: String,
     val anchorDay: Int,
     val active: Boolean = true,
+    @ColumnInfo(defaultValue = "'NEEDS'") val bucket: String = "NEEDS",
+    @ColumnInfo(defaultValue = "'Other'") val category: String = "Other",
+    @ColumnInfo(defaultValue = "'Other'") val groupName: String = "Other",
+    @ColumnInfo(defaultValue = "''") val notes: String = "",
+    @ColumnInfo(defaultValue = "1") val customDays: Int = 1,
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
     val accountId: String? = null,
+    val dueTime: String? = null,
 )
 
 @Entity(tableName = "goals")

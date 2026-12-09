@@ -1,6 +1,5 @@
 package jm.yardmoney.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,16 +11,22 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
+
+@Composable
+internal fun compactWindow(): Boolean {
+    val window = LocalWindowInfo.current.containerSize
+    return window.width > window.height
+}
 
 internal val LocalSaving = staticCompositionLocalOf { false }
 
 @Composable
 internal fun Page(applySystemInsets: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
-    Box(
+    BoxWithConstraints(
         if (applySystemInsets) Modifier.fillMaxSize().safeDrawingPadding()
         else Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -31,15 +36,15 @@ internal fun Page(applySystemInsets: Boolean = false, content: @Composable Colum
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(20.dp),
+                .padding(if (maxWidth >= 600.dp) YardSpace.xl else YardSpace.lg),
             verticalArrangement = Arrangement.spacedBy(LocalLayoutSpacing.current),
             content = content,
         )
     }
 
 /**
- * One text-entry row whose widget is chosen from its label: "YYYY-MM-DD" gives a date picker,
- * "J$" a money field, "pay day" a 1-31 chooser, "%", "quantity" or "Package size" a number field;
+ * One text-entry row whose widget is chosen from its label: "YYYY-MM-DD" gives a date picker, "J$"
+ * a money field, "pay day" a 1-31 chooser, "%", "quantity" or "Package size" a number field;
  * anything else is plain text. Keep that convention when adding fields.
  */
 @Composable
@@ -143,62 +148,6 @@ internal fun AmountRow(label: String, amount: Long) {
             Money.format(amount).replace(",", ",\u200B"),
             style = MaterialTheme.typography.titleLarge,
         )
-    }
-}
-
-@Composable
-internal fun SafeCard(safe: SafeToSpend, payday: String) {
-    Card(
-        colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Default.AccountBalanceWallet, null)
-                Text("Safe to spend", style = MaterialTheme.typography.titleMedium)
-            }
-            Text(
-                Money.format(safe.safeMinor).replace(",", ",\u200B"),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                if (safe.days <= 0) "Payday has arrived. Update your plan."
-                else "${safe.days} days to payday · $payday"
-            )
-            val color = MaterialTheme.colorScheme.onPrimary
-            val base = MaterialTheme.colorScheme.onPrimary.copy(alpha = .20f)
-            val motion = LocalMotion.current
-            val fraction =
-                if (safe.availableMinor > 0)
-                    (safe.safeMinor.toDouble() / safe.availableMinor).toFloat().coerceIn(0f, 1f)
-                else 0f
-            val shown by
-                animateFloatAsState(
-                    fraction,
-                    animationSpec = motion.floatSpec(),
-                    label = "Safe balance",
-                )
-            LinearProgressIndicator(
-                progress = { shown },
-                color = color,
-                trackColor = base,
-                modifier = Modifier.fillMaxWidth().height(14.dp),
-            )
-            Text(
-                safe.dailyMinor?.let { "About ${Money.format(it)} a day" }
-                    ?: if (safe.safeMinor < 0)
-                        "Your commitments exceed available money. Review your plan."
-                    else "No daily spending allowance right now."
-            )
-        }
     }
 }
 
