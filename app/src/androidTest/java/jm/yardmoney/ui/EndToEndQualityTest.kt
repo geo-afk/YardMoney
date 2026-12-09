@@ -103,7 +103,8 @@ class EndToEndQualityTest {
         awaitText("This record is no longer available.")
         compose.onNodeWithText("OK").performClick()
         assertTrue(app.repository.dao.readTransactions().isEmpty())
-        for (destination in listOf("Activity", "Plan", "Shop", "More", "Home")) {
+        // The default bottom bar: Shop is reached through More, not the bar.
+        for (destination in listOf("Activity", "Plan", "More", "Home")) {
             compose.onNodeWithContentDescription(destination).performClick().assertIsSelected()
         }
         compose.onNodeWithContentDescription("Account details").performClick()
