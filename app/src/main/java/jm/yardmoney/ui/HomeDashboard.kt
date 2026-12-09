@@ -1,7 +1,6 @@
 package jm.yardmoney.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,8 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -33,6 +30,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import jm.yardmoney.ui.charts.ChartMath
+import jm.yardmoney.ui.charts.ChartNote
+import jm.yardmoney.ui.charts.MeterBar
 import jm.yardmoney.core.ColorContrast
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.*
@@ -337,31 +337,28 @@ internal fun DashboardPage(
             )
         HomePanel {
             HomeSectionTitle("Where it stands", "Used ${Money.format(Money.sum(usage.used))}")
-            val colors = listOf(HomeGreen, HomeBlue, HomePurple)
+            val colors = chartColors()
             val labels = listOf("Needs", "Wants", "Savings")
-            val largeText = LocalDensity.current.fontScale > 1.4f
-            if (largeText) {
+            val pace =
+                remember(profile.periodStart, profile.nextPayday, today) {
+                    ChartMath.paceFraction(
+                        LocalDate.parse(profile.periodStart),
+                        LocalDate.parse(profile.nextPayday).minusDays(1),
+                        today,
+                    )
+                }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 labels.forEachIndexed { i, label ->
-                    HomeBucket(
+                    MeterBar(
                         label,
                         usage.allocation[i],
                         usage.used[i],
                         colors[i],
-                        Modifier.fillMaxWidth(),
+                        pace = pace.takeIf { usage.allocation[i] > 0 },
                     )
                 }
-            } else
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    labels.forEachIndexed { i, label ->
-                        HomeBucket(
-                            label,
-                            usage.allocation[i],
-                            usage.used[i],
-                            colors[i],
-                            Modifier.weight(1f),
-                        )
-                    }
-                }
+                ChartNote("The line on each bar marks an even pace for today.")
+            }
             val over = usage.allocation.indices.filter { usage.used[it] > usage.allocation[it] }
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -590,64 +587,6 @@ internal fun HomeSectionTitle(title: String, detail: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-}
-
-@Composable
-private fun HomeBucket(
-    label: String,
-    allocated: Long,
-    used: Long,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val remaining = allocated - used
-    val fraction = homeFraction(remaining, allocated)
-    Column(
-        modifier.semantics(mergeDescendants = true) {},
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            Modifier.size(80.dp).clearAndSetSemantics {
-                contentDescription =
-                    if (allocated > 0) "${(fraction * 100).toInt()} percent remaining"
-                    else "No funded target"
-            },
-            contentAlignment = Alignment.Center,
-        ) {
-            val track = MaterialTheme.colorScheme.surfaceContainerHighest
-            Canvas(Modifier.fillMaxSize().padding(5.dp)) {
-                drawArc(
-                    track,
-                    -90f,
-                    360f,
-                    false,
-                    style = Stroke(8.dp.toPx(), cap = StrokeCap.Round),
-                )
-                if (fraction > 0)
-                    drawArc(
-                        color,
-                        -90f,
-                        360 * fraction,
-                        false,
-                        style = Stroke(8.dp.toPx(), cap = StrokeCap.Round),
-                    )
-            }
-            Text(
-                if (allocated > 0) "${(fraction * 100).toInt()}%" else "—",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Text(label, style = MaterialTheme.typography.titleSmall)
-        Text(
-            if (remaining < 0) "${Money.format(-remaining)} over"
-            else "${Money.format(remaining)} left",
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 @Composable

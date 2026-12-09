@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import jm.yardmoney.ui.charts.ChartMath
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
 
@@ -282,9 +283,23 @@ private fun PlanOverview(
         PlanTitle("Where your pay goes")
         PlanMuted("This pay period · ${homeDate(p.periodStart)} to ${homeDate(p.nextPayday)}")
         val shares = listOf(p.needsBp, p.wantsBp, p.savingsBp)
+        val groupColors = chartColors()
+        val pace =
+            ChartMath.paceFraction(
+                LocalDate.parse(p.periodStart),
+                LocalDate.parse(p.nextPayday).minusDays(1),
+                today,
+            )
         listOf("Needs", "Wants", "Savings").forEachIndexed { i, label ->
             val free = totals.allocation[i] - totals.spent[i] - totals.committed[i]
-            val color = listOf(HomeGreen, HomeBlue, HomePurple)[i]
+            val color = groupColors[i]
+            // Amber warns and red alarms; everything else stays in text colours.
+            val statusColor =
+                when {
+                    free < 0 -> MaterialTheme.colorScheme.error
+                    i != 2 && free < totals.allocation[i] / 5 -> HomeAmber
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
@@ -302,13 +317,17 @@ private fun PlanOverview(
                     Text(
                         if (free < 0) "${Money.format(-free)} over"
                         else "${Money.format(free)} ${if(i == 2) "not moved" else "free"}",
-                        color =
-                            if (i == 2) HomePurple
-                            else if (free < totals.allocation[i] / 5) HomeAmber else HomeGreen,
+                        color = statusColor,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                PlanBudgetBar(totals.allocation[i], totals.spent[i], totals.committed[i])
+                PlanBudgetBar(
+                    totals.allocation[i],
+                    totals.spent[i],
+                    totals.committed[i],
+                    color,
+                    pace.takeIf { totals.allocation[i] > 0 },
+                )
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 3,
@@ -336,8 +355,9 @@ private fun PlanOverview(
                         else -> "On track."
                     },
                     color =
-                        if (i == 2) HomePurple
-                        else if (free < totals.allocation[i] / 5) HomeAmber else HomeGreen,
+                        if (statusColor == MaterialTheme.colorScheme.onSurface)
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        else statusColor,
                     fontSize = 14.sp,
                 )
             }
@@ -397,11 +417,10 @@ private fun PlanOverview(
         }
     }
     HomePanel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Safe to spend feeds Home", fontWeight = FontWeight.Bold)
-                PlanMuted("${Money.format(safe(data, today).dailyMinor ?: 0)} a day to payday")
-            }
+        // Stacked rather than side by side, so the amount never wraps mid-word at large text sizes.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Safe to spend feeds Home", fontWeight = FontWeight.Bold)
+            PlanMuted("${Money.format(safe(data, today).dailyMinor ?: 0)} a day to payday")
             OutlinedButton(onClick = { open("safeExplanation") }) { Text("See how") }
         }
     }
@@ -416,36 +435,38 @@ private fun PlanOverview(
     TextButton(onClick = { open("goal") }) { Text("Create a savings goal") }
 }
 
+/** Spent in the group colour, committed hatched in the same colour, a tick at today's pace. */
 @Composable
-private fun PlanBudgetBar(total: Long, spent: Long, committed: Long) {
-    val track = MaterialTheme.colorScheme.outlineVariant
+private fun PlanBudgetBar(total: Long, spent: Long, committed: Long, color: Color, pace: Float?) {
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val tick = MaterialTheme.colorScheme.onSurface
+    val parts = ChartMath.meter(total, spent, committed)
     Canvas(
         Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).semantics {
             contentDescription =
-                "Spent ${Money.format(spent)}, committed ${Money.format(committed)}, budget ${Money.format(total)}"
+                "Spent ${Money.format(spent)}, committed ${Money.format(committed)}, budget ${Money.format(total)}" +
+                    (pace?.let { ". ${(it * 100).toInt()} percent of the period has passed" } ?: "")
         }
     ) {
         drawRect(track)
-        val usedWidth = size.width * homeFraction(spent, total)
-        val committedWidth =
-            (size.width * homeFraction(committed, total)).coerceAtMost(size.width - usedWidth)
-        drawRect(HomeAmber, size = Size(usedWidth, size.height))
+        val usedWidth = size.width * parts.spentFraction
+        val committedWidth = size.width * parts.committedFraction
+        drawRect(color, size = Size(usedWidth, size.height))
         clipRect(left = usedWidth, right = usedWidth + committedWidth) {
             drawRect(
-                Color(0xFF3B4F47),
+                color.copy(alpha = .28f),
                 topLeft = Offset(usedWidth, 0f),
                 size = Size(committedWidth, size.height),
             )
             var x = usedWidth - size.height
             while (x < usedWidth + committedWidth) {
-                drawLine(
-                    Color(0xFF6F8A7E),
-                    Offset(x, 0f),
-                    Offset(x + size.height, size.height),
-                    4.dp.toPx(),
-                )
-                x += 8.dp.toPx()
+                drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), 2.dp.toPx())
+                x += 6.dp.toPx()
             }
+        }
+        if (pace != null) {
+            val x = (size.width * pace).coerceIn(1.dp.toPx(), size.width - 1.dp.toPx())
+            drawLine(tick, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
         }
     }
 }

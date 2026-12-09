@@ -126,6 +126,24 @@ internal fun MeterBar(
         },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // At large text sizes the amount moves under the name, so the name is never cut off.
+        val stacked = LocalDensity.current.fontScale > 1.3f
+        val statusText: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (over)
+                    Icon(
+                        Icons.Default.Warning,
+                        null,
+                        Modifier.size(16.dp).padding(end = 2.dp),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                Text(
+                    status,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(10.dp)) { drawCircle(color) }
             Spacer(Modifier.width(8.dp))
@@ -133,22 +151,12 @@ internal fun MeterBar(
                 label,
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
+                maxLines = if (stacked) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (over)
-                Icon(
-                    Icons.Default.Warning,
-                    null,
-                    Modifier.size(16.dp).padding(end = 2.dp),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            Text(
-                status,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
+            if (!stacked) statusText()
         }
+        if (stacked) statusText()
         Canvas(Modifier.fillMaxWidth().height(Mark).clip(CircleShape).testTag("Meter $label")) {
             drawRect(track)
             val spentWidth = size.width * parts.spentFraction * grow
@@ -206,7 +214,7 @@ internal fun PeriodBars(
             if (focus != null)
                 "${label(focus)} · ${Money.format(focus.amount)} · ${focus.count} " +
                     if (focus.count == 1) "record" else "records"
-            else "Scale to ${Money.format(scaleMax)}" +
+            else "Scale to ${Money.format(scaleMax)} at the top line" +
                 (typicalMinor?.let { " · dashed line is typical, ${Money.format(it)}" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -256,6 +264,8 @@ internal fun PeriodBars(
             val barWidth = (slot * .68f).coerceAtMost(28.dp.toPx())
             val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
             drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            // A faint top line marks the scale value named in the header.
+            drawLine(grid.copy(alpha = grid.alpha * .5f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
             // Bars round only at the top: their rounded bottoms are drawn below the baseline
             // and clipped away, so each bar sits square on the axis.
             clipRect(bottom = size.height) {
