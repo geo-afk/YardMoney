@@ -19,6 +19,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(ExperimentalTestApi::class)
 class ActivityPlanDesignUiTest {
     @get:Rule val compose = createComposeRule()
     private val today = LocalDate.of(2026, 10, 16)
