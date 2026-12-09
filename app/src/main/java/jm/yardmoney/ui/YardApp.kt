@@ -185,7 +185,7 @@ private fun MainPages(
         with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
     // One theme and one header on every tab. The account picker shows only where the figures
     // depend on the chosen account; Shop, Search and More are the same for every account.
-    HomeDesignTheme { AppTypeTheme {
+    HomeDesignTheme {
         Scaffold(
             snackbarHost = { SnackbarHost(snack) },
             topBar = {
@@ -388,7 +388,7 @@ private fun MainPages(
                 }
             }
         }
-    } }
+    }
 
     fun saveMerchantRule(pattern: String, category: String, bucket: String, account: String?) {
         model.act(successMessage = "Category rule saved") {

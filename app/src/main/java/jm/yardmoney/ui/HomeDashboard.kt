@@ -65,7 +65,9 @@ internal fun HomeDesignTheme(enabled: Boolean = true, content: @Composable () ->
                 outlineVariant = Color(0xFF2B4035),
             )
         else c
-    MaterialTheme(colorScheme = colors, content = content)
+    // The app's type rides with its colours, so every screen drawn in this theme (the app shell,
+    // sheets and previews alike) reads the same.
+    MaterialTheme(colorScheme = colors) { if (enabled) AppTypeTheme(content) else content() }
 }
 
 @Composable
@@ -102,11 +104,8 @@ internal fun HomeHeader(
                 Text(
                     if (title == "Home") "YardMoney" else title,
                     fontSize = if (title == "Home") 24.sp else 28.sp,
-                    // Every tab title shares Plan's display face, so the header reads the same
-                    // wherever you are; Home keeps the app name in the default face.
-                    fontFamily =
-                        if (title != "Home") PlanDisplayFont
-                        else androidx.compose.ui.text.font.FontFamily.Default,
+                    // Every tab title, the app name included, uses the display face.
+                    fontFamily = PlanDisplayFont,
                     fontWeight = FontWeight.Bold,
                 )
             }
