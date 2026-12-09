@@ -884,6 +884,9 @@ private fun PlanRecurring(data: FinanceSnapshot, today: LocalDate, open: (String
         }
     PlanAction("Add recurring payment", true) { open("recurring") }
     PlanAction("New group") { open("recurringGroup") }
+    // One-off bills and reservations (a deposit, a school fee) are not recurring, but still
+    // belong with the bills: without this, Plan could list them but never start one.
+    PlanAction("Add a one-off bill") { open("commitment") }
     val oneOff = data.ledger.commitments.filter { !it.commitment.occurrenceKey.contains('@') }
     if (oneOff.isNotEmpty())
         HomePanel {

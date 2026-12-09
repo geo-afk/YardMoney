@@ -83,10 +83,7 @@ class EndToEndQualityTest {
         compose.onNodeWithText("OK").performClick()
         assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
         compose.onNodeWithContentDescription("Plan").performClick()
-        compose
-            .onNodeWithContentDescription("Add bill or reservation")
-            .performScrollTo()
-            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Add a one-off bill").performScrollTo().performClick()
         awaitText("Save reservation")
         field("Name").performTextInput("E2E internet")
         field("Amount (J$)").performScrollTo().performTextInput("10")
