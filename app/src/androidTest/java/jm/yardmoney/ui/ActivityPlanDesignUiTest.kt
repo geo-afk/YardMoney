@@ -97,6 +97,8 @@ class ActivityPlanDesignUiTest {
             .performScrollTo()
             .performCustomAccessibilityActionWithLabel("Show Oct 15")
         compose.onNodeWithText("Showing Oct 15").performScrollTo().assertIsDisplayed()
+        // The list itself narrows, not just the label.
+        compose.onNodeWithText("11 records · J$21,370").assertDoesNotExist()
         compose.onNodeWithText("All dates").performClick()
         compose.onNodeWithText("Showing Oct 15").assertDoesNotExist()
         compose.onNodeWithText("11 records · J$21,370").performScrollTo().assertIsDisplayed()

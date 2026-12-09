@@ -74,9 +74,10 @@ internal object ChartMath {
 
     /**
      * Time bins from [start] to [end]: one per day up to 31 days, one per week up to 26 weeks
-     * (the last may be shorter), and one per calendar month beyond that, so a bar chart never
-     * needs more than about 31 bars on a phone. Amounts on the same day add up; dates outside
-     * the window are ignored.
+     * (the last may be shorter), one per calendar month up to 36 months, and one per calendar
+     * year beyond that, so a bar chart stays near 31 bars or fewer on a phone. Amounts on the
+     * same day add up; dates outside the window are ignored. Entries are placed in one pass,
+     * so long histories stay cheap.
      */
     fun periodBins(
         start: LocalDate,
@@ -85,22 +86,33 @@ internal object ChartMath {
     ): List<PeriodBin> {
         if (end.isBefore(start)) return emptyList()
         val days = ChronoUnit.DAYS.between(start, end) + 1
-        val width = if (days <= 31) 1L else 7L
-        val bins = mutableListOf<PeriodBin>()
-        val monthly = days > 26 * 7
+        val months = ChronoUnit.MONTHS.between(start.withDayOfMonth(1), end.withDayOfMonth(1)) + 1
+        val bounds = mutableListOf<Pair<LocalDate, LocalDate>>()
         var from = start
         while (!from.isAfter(end)) {
-            val to =
-                minOf(
-                    if (monthly) from.withDayOfMonth(from.lengthOfMonth())
-                    else from.plusDays(width - 1),
-                    end,
-                )
-            val inside = entries.filter { (date, _) -> !date.isBefore(from) && !date.isAfter(to) }
-            bins += PeriodBin(from, to, Money.sum(inside.map { it.second }), inside.size)
+            val natural =
+                when {
+                    days <= 31 -> from
+                    days <= 26 * 7 -> from.plusDays(6)
+                    months <= 36 -> from.withDayOfMonth(from.lengthOfMonth())
+                    else -> from.withDayOfYear(from.lengthOfYear())
+                }
+            val to = minOf(natural, end)
+            bounds += from to to
             from = to.plusDays(1)
         }
-        return bins
+        val sums = LongArray(bounds.size)
+        val counts = IntArray(bounds.size)
+        val starts = bounds.map { it.first }
+        for ((date, amount) in entries) {
+            if (date.isBefore(start) || date.isAfter(end)) continue
+            // Last bin whose start is on or before the date.
+            val hit = starts.binarySearch(date)
+            val i = if (hit >= 0) hit else -hit - 2
+            sums[i] = Math.addExact(sums[i], amount)
+            counts[i]++
+        }
+        return bounds.mapIndexed { i, (s, e) -> PeriodBin(s, e, sums[i], counts[i]) }
     }
 
     /** Mean of [values], or null when there are none: a reference line needs real history. */
