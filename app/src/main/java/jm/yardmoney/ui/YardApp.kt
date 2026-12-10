@@ -304,6 +304,7 @@ private fun MainPages(
                                 form = if(latestData.ledger.accounts.none { it.account.kind == "SAVINGS" }) "account" else "transaction"
                             }
                             route == "plan" -> tab = "Plan"
+                            route in setOf("Insights", "Shop", "Search") -> tab = route
                             route == "transfer" || route == "cashOut" -> {
                                 payCommitId = null
                                 txKind = "TRANSFER"

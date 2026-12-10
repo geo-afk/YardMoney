@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -31,7 +32,21 @@ import jm.yardmoney.data.Profile
 internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val inBar = rememberNavigationTabs()
     Page {
+        MoreShortcuts(
+            buildList {
+                if ("Insights" !in inBar)
+                    add(MoreShortcut("Insights", "Spending, income and goals", Icons.Default.Insights, "Insights"))
+                if ("Shop" !in inBar)
+                    add(MoreShortcut("Shop", "Lists, prices and receipts", Icons.Default.ShoppingCart, "Shop"))
+                add(MoreShortcut("Accounts", "Balances, add or edit", Icons.Default.AccountBalanceWallet, "accounts"))
+                add(MoreShortcut("Scan a receipt", "Camera or image", Icons.Default.DocumentScanner, "scan"))
+                if ("Search" !in inBar)
+                    add(MoreShortcut("Search", "Find any record", Icons.Default.Search, "Search"))
+            },
+            open,
+        )
         SectionHeading("Settings")
         data.ledger.profile?.let { profile ->
             DropdownField("Spending period", profile.spendingPeriod, linkedMapOf("DAILY" to "Daily", "WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "YEARLY" to "Yearly")) { period ->
@@ -71,37 +86,6 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             AppearancePanel()
         }
         SettingsGroup(
-            "Accounts",
-            "Individual accounts or one combined view",
-            Icons.Default.AccountBalanceWallet,
-            expanded == "Accounts",
-            { toggle("Accounts") },
-        ) {
-            FilledTonalButton(onClick = { open("accounts") }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.AccountBalanceWallet, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Open accounts overview")
-            }
-            data.ledger.accounts.forEach { entry ->
-                Record(
-                    entry.account.name,
-                    "${accountKindLabel(entry.account.kind)} · ${if (entry.account.included) "Spendable" else "Protected"} · Tap to edit",
-                    Money.format(entry.balanceMinor),
-                ) {
-                    open("editAccount:${entry.account.id}")
-                }
-            }
-            FilledTonalButton(
-                onClick = { open("account") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small,
-            ) {
-                Icon(Icons.Default.Add, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Add account")
-            }
-        }
-        SettingsGroup(
             "Category rules",
             "Merchant shortcuts for faster recording",
             Icons.Default.Category,
@@ -128,24 +112,14 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             NavigationPreferences()
         }
         SettingsGroup(
-            "Receipts",
-            "Scan, import and review purchases",
+            "Receipt layout",
+            "How saved receipts look",
             Icons.AutoMirrored.Filled.ReceiptLong,
-            expanded == "Receipts",
-            { toggle("Receipts") },
+            expanded == "Receipt layout",
+            { toggle("Receipt layout") },
         ) {
             ReceiptSettings()
-            InfoNote("Scans stay private drafts until you review and confirm them.")
-            FilledTonalButton(
-                onClick = { open("scan") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small,
-            ) {
-                Icon(Icons.Default.DocumentScanner, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Scan or import receipt")
-            }
-            InfoNote("Open Activity for saved receipts and unfinished drafts.")
+            InfoNote("Saved receipts and unfinished scans are in Shop.")
         }
         SettingsGroup(
             "Notifications",
@@ -321,6 +295,46 @@ private fun ProfileSummary(profile: Profile) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(label, style = MaterialTheme.typography.bodyMedium)
                 Text(value, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+    }
+}
+
+internal data class MoreShortcut(val title: String, val detail: String, val icon: ImageVector, val route: String)
+
+/** Pages that are not in the bottom bar, one tap away instead of buried in settings. */
+@Composable
+private fun MoreShortcuts(shortcuts: List<MoreShortcut>, open: (String) -> Unit) {
+    SectionHeading("Go to")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale
+        val columns = if (maxWidth / scale >= 300.dp && scale <= 1.3f) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            shortcuts.chunked(columns).forEach { row ->
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { shortcut ->
+                        Surface(
+                            onClick = { open(shortcut.route) },
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            Column(
+                                Modifier.padding(16.dp).heightIn(min = 48.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(shortcut.icon, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(shortcut.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    shortcut.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }

@@ -214,8 +214,8 @@ class ReceiptPreviewUiTest {
                 }
             }
             compose.onNodeWithText("Search saved items").assertDoesNotExist()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Saved Items"))
-            compose.onNodeWithText("Saved Items").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Saved items"))
+            compose.onNodeWithText("Saved items").performClick()
             compose.onNodeWithText("Search saved items").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back to shopping").performClick()
             compose.onNodeWithText("Search saved items").assertDoesNotExist()

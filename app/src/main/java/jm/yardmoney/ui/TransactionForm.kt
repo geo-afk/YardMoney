@@ -101,18 +101,7 @@ internal fun TransactionForm(
             )
         }
     val categories =
-        (listOf(
-                "Groceries",
-                "Transport",
-                "Utilities",
-                "Home",
-                "Health",
-                "Dining",
-                "Entertainment",
-                "Clothing",
-                "Savings",
-                "Other",
-            ) + data.splits.map { it.category })
+        (defaultCategories + data.splits.map { it.category })
             .distinct()
             .map { IdentityOption(it, it) }
 
