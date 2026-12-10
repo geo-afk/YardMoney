@@ -334,6 +334,7 @@ internal fun AppTypeTheme(content: @Composable () -> Unit) {
                 labelSmall = t.labelSmall.copy(fontFamily = PlanBodyFont),
                 titleLarge = t.titleLarge.copy(fontFamily = PlanDisplayFont),
                 titleMedium = t.titleMedium.copy(fontFamily = PlanDisplayFont),
+                titleSmall = t.titleSmall.copy(fontFamily = PlanBodyFont),
                 headlineLarge = t.headlineLarge.copy(fontFamily = PlanDisplayFont),
                 headlineMedium = t.headlineMedium.copy(fontFamily = PlanDisplayFont),
                 headlineSmall = t.headlineSmall.copy(fontFamily = PlanDisplayFont),
