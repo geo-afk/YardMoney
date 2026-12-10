@@ -62,15 +62,19 @@ class ActivityPlanDesignUiTest {
         }
     }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, tag: String? = null) {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        // A dialog (the expanded chart) adds a second root, so it is captured by its tag.
+        val node = if (tag == null) compose.onRoot() else compose.onNodeWithTag(tag)
+        val image = node.captureToImage().asAndroidBitmap()
         val dir =
             File(
-                    InstrumentationRegistry.getInstrumentation()
-                        .targetContext
-                        .getExternalFilesDir(null),
+                    InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+                        ?: InstrumentationRegistry.getInstrumentation()
+                            .targetContext
+                            .getExternalFilesDir(null)!!
+                            .absolutePath,
                     "home-review",
                 )
                 .apply { mkdirs() }
@@ -144,7 +148,7 @@ class ActivityPlanDesignUiTest {
         compose.onNodeWithContentDescription("Expand chart").performClick()
         compose.onNodeWithTag("Expanded activity chart").assertIsDisplayed()
         compose.onNodeWithText("By category").performScrollTo().assertIsDisplayed()
-        shot("activity-expanded")
+        shot("activity-expanded", tag = "Expanded activity chart")
         compose.onNodeWithContentDescription("Close chart").performClick()
         compose.onNodeWithTag("Expanded activity chart").assertDoesNotExist()
     }
