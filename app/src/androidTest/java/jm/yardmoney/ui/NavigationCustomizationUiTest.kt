@@ -64,9 +64,10 @@ class NavigationCustomizationUiTest {
             compose.onNodeWithContentDescription("Shop").performClick()
             assertEquals("Shop", selected)
 
-            // A short, slow drag springs back.
+            // A short, slow drag (a third of the bar) springs back.
             compose.onNodeWithTag("Navigation pages").performTouchInput {
-                swipe(centerRight - Offset(8f, 0f), center, durationMillis = 900)
+                val start = centerRight - Offset(8f, 0f)
+                swipe(start, start - Offset(width / 3f, 0f), durationMillis = 900)
             }
             compose.waitForIdle()
             firstPageShows()
