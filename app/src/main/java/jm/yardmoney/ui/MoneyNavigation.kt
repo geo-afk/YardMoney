@@ -3,11 +3,9 @@ package jm.yardmoney.ui
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +46,9 @@ internal val moneyDestinations =
 
 internal val allMoneyDestinations
     get() = moneyDestinations + quickAddDestination
+/** Five equal columns still give each tab a 64dp target on a 320dp phone. */
+internal const val MaxNavigationTabs = 5
+
 internal val defaultNavigationTabs = listOf("Home", "Activity", "Quick Add", "Plan", "More")
 
 internal fun navigationTabs(saved: String?): List<String> {
@@ -56,8 +57,11 @@ internal fun navigationTabs(saved: String?): List<String> {
         saved.split('|').distinct().filter { name ->
             allMoneyDestinations.any { it.label == name }
         }
-    val ordered = requested
-    return if ("More" in ordered) ordered else ordered + "More"
+    // The bar never scrolls, so it holds at most five tabs, and More is always one of them.
+    val withMore = if ("More" in requested) requested else requested + "More"
+    if (withMore.size <= MaxNavigationTabs) return withMore
+    val kept = withMore.take(MaxNavigationTabs)
+    return if ("More" in kept) kept else kept.dropLast(1) + "More"
 }
 
 internal fun moveNavigationTab(tabs: List<String>, name: String, direction: Int): List<String> {
@@ -90,7 +94,7 @@ internal fun rememberNavigationTabs(): List<String> {
 internal fun NavigationPreferences() {
     val prefs = LocalContext.current.navigationPrefs()
     val selected = rememberNavigationTabs()
-    Text("Choose your shortcuts · swipe the bar to see more")
+    Text("Choose up to $MaxNavigationTabs shortcuts. More is always there.")
     val choices =
         selected.mapNotNull { name -> allMoneyDestinations.find { it.label == name } } +
             allMoneyDestinations.filter { it.label !in selected }
@@ -102,11 +106,16 @@ internal fun NavigationPreferences() {
                     Tick(
                         destination.label,
                         checked,
-                        enabled = destination.label != "More",
+                        enabled =
+                            destination.label != "More" &&
+                                (checked || selected.size < MaxNavigationTabs),
                     ) { chosen ->
+                        // Edit the stored list, not the one captured at the last redraw, so quick
+                        // taps build on each other instead of overwriting.
+                        val latest = navigationTabs(prefs.getString(Prefs.NAV_TABS, null))
                         val next =
-                            if (chosen) selected + destination.label
-                            else selected - destination.label
+                            if (chosen) (latest + destination.label).distinct()
+                            else latest - destination.label
                         prefs.edit().putString(Prefs.NAV_TABS, next.joinToString("|")).apply()
                     }
                 }
@@ -118,7 +127,7 @@ internal fun NavigationPreferences() {
                                 .edit()
                                 .putString(
                                     Prefs.NAV_TABS,
-                                    moveNavigationTab(selected, destination.label, -1)
+                                    moveNavigationTab(navigationTabs(prefs.getString(Prefs.NAV_TABS, null)), destination.label, -1)
                                         .joinToString("|"),
                                 )
                                 .apply()
@@ -133,7 +142,7 @@ internal fun NavigationPreferences() {
                                 .edit()
                                 .putString(
                                     Prefs.NAV_TABS,
-                                    moveNavigationTab(selected, destination.label, 1)
+                                    moveNavigationTab(navigationTabs(prefs.getString(Prefs.NAV_TABS, null)), destination.label, 1)
                                         .joinToString("|"),
                                 )
                                 .apply()
@@ -168,16 +177,16 @@ internal fun MoneyNavigation(
         Column(Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
             NavigationWithoutTapEffects {
-                // Equal columns keep the action aligned with every destination, including small
-                // phones.
+                // Every destination always fits: equal columns that never scroll, so no tab can
+                // end up off screen. Labels grow with the text size only as far as a column
+                // allows (a 64dp column holds a label at 1x), so they stay whole and readable.
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val itemWidth =
-                        (maxWidth / tabs.size.coerceAtLeast(1)).coerceAtLeast(
-                            64.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                        )
+                    val count = tabs.size.coerceAtLeast(1)
+                    val itemWidth = maxWidth / count
+                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val labelScale = minOf(fontScale, (itemWidth / 64.dp).coerceAtLeast(1f)) / fontScale
                     Row(
                         Modifier.fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
                             .padding(vertical = 4.dp)
                             .height(IntrinsicSize.Min)
                             .selectableGroup()
@@ -196,6 +205,7 @@ internal fun MoneyNavigation(
                                     },
                                     Modifier.width(itemWidth).fillMaxHeight(),
                                     enabled = !quick || addEnabled,
+                                    labelScale = labelScale,
                                 )
                             }
                         }
@@ -220,6 +230,8 @@ private fun MoneyNavigationTab(
     click: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** Shrinks the label below the user's text size when a column cannot hold it. */
+    labelScale: Float = 1f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -251,7 +263,8 @@ private fun MoneyNavigationTab(
     ) {
         if (destination == quickAddDestination)
             Box(
-                Modifier.size(56.dp).background(colors.primary, RoundedCornerShape(20.dp)),
+                Modifier.size(if (labelScale >= 1f) 56.dp else 48.dp)
+                    .background(colors.primary, RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -272,9 +285,12 @@ private fun MoneyNavigationTab(
             Text(
                 destination.label,
                 color = contentColor,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.let {
+                    it.copy(fontSize = it.fontSize * labelScale)
+                },
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
             )
     }
 }

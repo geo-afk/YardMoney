@@ -65,7 +65,9 @@ internal fun HomeDesignTheme(enabled: Boolean = true, content: @Composable () ->
                 outlineVariant = Color(0xFF2B4035),
             )
         else c
-    MaterialTheme(colorScheme = colors, content = content)
+    // The app's type rides with its colours, so every screen drawn in this theme (the app shell,
+    // sheets and previews alike) reads the same.
+    MaterialTheme(colorScheme = colors) { if (enabled) AppTypeTheme(content) else content() }
 }
 
 @Composable
@@ -77,6 +79,8 @@ internal fun HomeHeader(
     showAccounts: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Home",
+    /** Whether to offer the account picker; the account-details button stays either way. */
+    showPicker: Boolean = true,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val label = accounts.firstOrNull { it.account.id == scope }?.account?.name ?: "All accounts"
@@ -100,9 +104,8 @@ internal fun HomeHeader(
                 Text(
                     if (title == "Home") "YardMoney" else title,
                     fontSize = if (title == "Home") 24.sp else 28.sp,
-                    fontFamily =
-                        if (title == "Plan") PlanDisplayFont
-                        else androidx.compose.ui.text.font.FontFamily.Default,
+                    // Every tab title, the app name included, uses the display face.
+                    fontFamily = PlanDisplayFont,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -167,7 +170,16 @@ internal fun HomeHeader(
                 }
             }
         }
-        if (narrow)
+        if (!showPicker)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) { titleContent() }
+                wallet()
+            }
+        else if (narrow)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 titleContent()
                 Row(
@@ -242,6 +254,7 @@ internal fun DashboardPage(
                 Text(
                     Money.format(safe.dailyMinor ?: 0),
                     fontSize = 52.sp,
+                    fontFamily = PlanDisplayFont,
                     lineHeight = 60.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() },
@@ -257,14 +270,18 @@ internal fun DashboardPage(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(2.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                // Each date keeps its own half, so at large text they wrap instead of colliding.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         homeDate(profile.periodStart),
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
                         "Payday · ${homeDate(profile.nextPayday)}",
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.End,
                     )
                 }
                 val periodDays =
@@ -290,28 +307,28 @@ internal fun DashboardPage(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            HomeAction(
-                "Expense",
-                Icons.Default.Add,
-                MaterialTheme.colorScheme.primary,
-                Modifier.weight(1f),
-            ) {
-                open("transaction")
-            }
-            HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, Modifier.weight(1f)) {
-                open("cashOut")
-            }
-            HomeAction(
-                "Receipt",
-                Icons.AutoMirrored.Filled.ReceiptLong,
-                HomeBlue,
-                Modifier.weight(1f),
-            ) {
-                open("scan")
-            }
-            HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, Modifier.weight(1f)) {
-                open("transfer")
+        // Four across normally; two by two at large text, so no label breaks mid-word.
+        val actions: List<@Composable (Modifier) -> Unit> =
+            listOf(
+                { m ->
+                    HomeAction("Expense", Icons.Default.Add, MaterialTheme.colorScheme.primary, m) {
+                        open("transaction")
+                    }
+                },
+                { m -> HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, m) { open("cashOut") } },
+                { m ->
+                    HomeAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, HomeBlue, m) {
+                        open("scan")
+                    }
+                },
+                { m -> HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, m) { open("transfer") } },
+            )
+        val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(perRow).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { it(Modifier.weight(1f)) }
+                }
             }
         }
         if (recentExpenses.isNotEmpty())

@@ -1,5 +1,7 @@
 package jm.yardmoney.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,7 +22,7 @@ class NavigationCustomizationUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun allDestinationsCanBePinnedAndReachedBySwiping() {
+    fun pinnedDestinationsAreCappedAtFiveAndAllFitOnScreen() {
         val prefs = InstrumentationRegistry.getInstrumentation().targetContext.navigationPrefs()
         val original = prefs.getString(Prefs.NAV_TABS, null)
         prefs
@@ -42,12 +44,17 @@ class NavigationCustomizationUiTest {
                 }
             }
             assertEquals(
-                allMoneyDestinations.size,
-                navigationTabs(prefs.getString(Prefs.NAV_TABS, null)).size,
+                listOf("Home", "Activity", "Plan", "Shop", "More"),
+                navigationTabs(prefs.getString(Prefs.NAV_TABS, null)),
             )
-            compose.onNodeWithContentDescription("Search").performScrollTo().performClick()
-            assertEquals("Search", selected)
-            compose.onNodeWithContentDescription("Home").performScrollTo().performClick()
+            // The bar draws exactly those five tabs, never the full list.
+            compose
+                .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                .assertCountEquals(5)
+            // No scrolling: every pinned tab is already on screen.
+            compose.onNodeWithContentDescription("Shop").assertIsDisplayed().performClick()
+            assertEquals("Shop", selected)
+            compose.onNodeWithContentDescription("Home").assertIsDisplayed().performClick()
             assertEquals("Home", selected)
         } finally {
             prefs

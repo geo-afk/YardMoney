@@ -43,24 +43,7 @@ internal val PlanDisplayFont =
 @Composable
 internal fun PlanDesignTheme(content: @Composable () -> Unit) {
     HomeDesignTheme {
-        val t = MaterialTheme.typography
-        MaterialTheme(
-            typography =
-                t.copy(
-                    bodyLarge = t.bodyLarge.copy(fontFamily = PlanBodyFont),
-                    bodyMedium = t.bodyMedium.copy(fontFamily = PlanBodyFont),
-                    bodySmall = t.bodySmall.copy(fontFamily = PlanBodyFont),
-                    labelLarge = t.labelLarge.copy(fontFamily = PlanBodyFont),
-                    labelMedium = t.labelMedium.copy(fontFamily = PlanBodyFont),
-                    labelSmall = t.labelSmall.copy(fontFamily = PlanBodyFont),
-                    titleLarge = t.titleLarge.copy(fontFamily = PlanDisplayFont),
-                    titleMedium = t.titleMedium.copy(fontFamily = PlanDisplayFont),
-                    headlineSmall = t.headlineSmall.copy(fontFamily = PlanDisplayFont),
-                ),
-            content = {
-                CompositionLocalProvider(LocalEditHeaderHeight provides 60.dp, content = content)
-            },
-        )
+        CompositionLocalProvider(LocalEditHeaderHeight provides 60.dp, content = content)
     }
 }
 

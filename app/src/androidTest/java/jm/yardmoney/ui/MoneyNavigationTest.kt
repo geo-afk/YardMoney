@@ -39,8 +39,7 @@ class MoneyNavigationTest {
         listOf("Activity", "Plan", "Shop", "More", "Home").forEach {
             compose
                 .onNodeWithContentDescription(it)
-                .performScrollTo()
-                .assertIsDisplayed()
+                .assertIsDisplayed() // the bar never scrolls
                 .performClick()
                 .assertIsSelected()
             assertEquals(it, selected)
@@ -129,8 +128,7 @@ class MoneyNavigationTest {
         listOf("Home", "Activity", "Plan", "More", "Quick Add").forEach {
             compose
                 .onNodeWithContentDescription(it)
-                .performScrollTo()
-                .assertIsDisplayed()
+                .assertIsDisplayed() // the bar never scrolls
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
             if (it != "Quick Add") compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()

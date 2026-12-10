@@ -44,6 +44,9 @@ class AccessibilityQualityTest {
         compose.onNodeWithContentDescription("Activity").performKeyInput { pressKey(Key.Enter) }
         compose.onNodeWithContentDescription("Activity").assertIsSelected()
         compose.onNodeWithContentDescription("Activity").performKeyInput { pressKey(Key.Tab) }
+        // The default bar puts Quick Add between Activity and Plan.
+        compose.onNodeWithContentDescription("Quick Add").assertIsFocused()
+        compose.onNodeWithContentDescription("Quick Add").performKeyInput { pressKey(Key.Tab) }
         compose.onNodeWithContentDescription("Plan").assertIsFocused()
     }
 
@@ -68,7 +71,8 @@ class AccessibilityQualityTest {
         }
         compose.enableAccessibilityChecks()
         compose.onRoot().tryPerformAccessibilityChecks()
-        for (label in listOf("Home", "Activity", "Plan", "Shop", "More")) {
+        // Every default destination stays on screen and reachable, even at 2x text on 320dp.
+        for (label in defaultNavigationTabs - "Quick Add") {
             compose
                 .onNodeWithContentDescription(label)
                 .assertWidthIsAtLeast(48.dp)
