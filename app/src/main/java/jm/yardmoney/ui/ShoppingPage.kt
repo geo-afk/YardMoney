@@ -237,12 +237,12 @@ internal fun ShoppingPage(
                     contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item { ShopHeading("Shopping Lists", ::back) }
+                    item { ShopHeading("Shopping lists", ::back) }
                     item {
                         FilledTonalButton(onClick = ::startNew, enabled = !busy) {
                             Icon(Icons.Default.Add, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("New Shopping List")
+                            Text("New shopping list")
                         }
                     }
                     if (data.shopping.lists.isEmpty())
@@ -265,34 +265,35 @@ internal fun ShoppingPage(
                 LazyColumn(
                     Modifier.widthIn(max = 840.dp).fillMaxSize(),
                     contentPadding = PaddingValues(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (draft != null)
                         item {
                             ShopEntryCard(
                                 "Continue your list",
                                 "${draft.list.name} • ${draft.items.size} items",
-                                MoneyIdentity(Icons.Default.EditNote, 0xFFB52672),
+                                Icons.Default.EditNote,
+                                prominent = true,
                             ) {
                                 route = "edit"
                             }
                         }
                     item {
-                        ShopEntryCard(
-                            "New Shopping List",
-                            "Build your basket from receipts or start fresh",
-                            MoneyIdentity(Icons.Default.AddShoppingCart, 0xFF00865A),
+                        Button(
+                            onClick = ::startNew,
                             enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                         ) {
-                            if (draft != null) replaceDraft = true else newList()
+                            Icon(Icons.Default.AddShoppingCart, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("New shopping list")
                         }
                     }
                     item {
                         ShopEntryCard(
-                            "Shopping Lists",
+                            "Shopping lists",
                             "${data.shopping.lists.size} saved • ready when you are",
-                            MoneyIdentity(Icons.Default.ShoppingBasket, 0xFF6651DB),
-                            badge = data.shopping.lists.size,
+                            Icons.Default.ShoppingBasket,
                         ) {
                             route = "lists"
                         }
@@ -301,7 +302,7 @@ internal fun ShoppingPage(
                         ShopEntryCard(
                             "Price guide & barcode lookup",
                             "Compare dated CAC prices and find product details",
-                            MoneyIdentity(Icons.AutoMirrored.Filled.ManageSearch, 0xFF00865A),
+                            Icons.AutoMirrored.Filled.ManageSearch,
                         ) {
                             guideReturn = "home"
                             route = "guide"
@@ -309,10 +310,9 @@ internal fun ShoppingPage(
                     }
                     item {
                         ShopEntryCard(
-                            "Saved Items",
+                            "Saved items",
                             "${catalog.size} saved • search, browse and edit",
-                            MoneyIdentity(Icons.Default.PriceCheck, 0xFF007F91),
-                            badge = catalog.size,
+                            Icons.Default.PriceCheck,
                         ) {
                             route = "items"
                         }
@@ -322,8 +322,7 @@ internal fun ShoppingPage(
                         ShopEntryCard(
                             "Scanned receipts",
                             "$count saved • view your purchases",
-                            MoneyIdentity(Icons.AutoMirrored.Filled.ReceiptLong, 0xFFAD4324),
-                            badge = count,
+                            Icons.AutoMirrored.Filled.ReceiptLong,
                         ) {
                             route = "receipts"
                         }
@@ -404,28 +403,42 @@ internal fun ShopHeading(title: String, back: () -> Unit) {
 private fun ShopEntryCard(
     title: String,
     subtitle: String,
-    identity: MoneyIdentity,
-    badge: Int? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     enabled: Boolean = true,
+    prominent: Boolean = false,
     click: () -> Unit,
 ) {
+    val c = MaterialTheme.colorScheme
     Card(
         onClick = click,
         enabled = enabled,
         shape = YardShape.card,
         modifier = Modifier.fillMaxWidth(),
         colors =
-            CardDefaults.cardColors(containerColor = identityColor(identity).copy(alpha = .10f)),
+            CardDefaults.cardColors(
+                containerColor = if (prominent) c.primaryContainer else c.surfaceContainerLow,
+                contentColor = if (prominent) c.onPrimaryContainer else c.onSurface,
+            ),
     ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IdentityBadge(identity)
-                Spacer(Modifier.weight(1f))
-                if (badge != null) Badge { Text(badge.toString()) }
-                Icon(Icons.Default.ChevronRight, null)
+        Row(
+            Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(shape = YardShape.badge, color = c.secondaryContainer) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = c.onSecondaryContainer)
+                }
             }
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (prominent) c.onPrimaryContainer else c.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.Default.ChevronRight, null)
         }
     }
 }
@@ -445,7 +458,11 @@ private fun ShopListCard(list: ShoppingList, items: List<ShoppingItem>, click: (
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                IdentityBadge(MoneyIdentity(Icons.Default.ShoppingBasket, 0xFF6651DB))
+                Surface(shape = YardShape.badge, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.ShoppingBasket, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
                 Column(Modifier.weight(1f)) {
                     Text(list.name, style = MaterialTheme.typography.titleLarge)
                     Text(

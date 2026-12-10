@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import java.time.LocalDate
 import jm.yardmoney.AppModel
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
@@ -41,40 +40,8 @@ internal fun MainForms(
                 if (rule == null) MissingRecordNotice(close)
                 else CategoryRuleEditor(model, data, rule, busy) { setForm("categoryRules") }
             }
-            route == "account" ->
-                SimpleForm(
-                    "Add account",
-                    listOf("Name", "Opening balance (J$)"),
-                    listOf("", "0"),
-                    busy,
-                    close,
-                    choices =
-                        listOf(
-                            "Type" to listOf("CASH", "CURRENT", "SAVINGS", "WALLET"),
-                            "Spendable?" to listOf("Included", "Protected"),
-                        ),
-                ) { v, c ->
-                    model.act(close) {
-                        model.repo.addAccount(
-                            v[0],
-                            c[0],
-                            Money.parse(v[1], true),
-                            c[1] == "Included",
-                        )
-                    }
-                }
-            route == "goal" ->
-                SimpleForm(
-                    "Savings goal",
-                    listOf("Name", "Target (J$)", "Already saved elsewhere (J$)"),
-                    listOf("", "", "0"),
-                    busy,
-                    close,
-                ) { v, _ ->
-                    model.act(close) {
-                        model.repo.addGoal(v[0], Money.positive(v[1]), Money.parse(v[2]))
-                    }
-                }
+            route == "account" -> NewAccountEditor(model, busy, close)
+            route == "goal" -> GoalEditor(model, busy, close)
             route == "safeExplanation" -> SafeExplanation(scopedFinance(data, scope), model.repo.today, { setForm(it) }, close)
             route == "recurring" -> RecurringEditor(model, data, null, scope, busy, close)
             route.startsWith("editRecurring:") -> {
@@ -82,9 +49,7 @@ internal fun MainForms(
                 if(template == null) MissingRecordNotice(close)
                 else RecurringEditor(model, data, template, scope, busy, close)
             }
-            route == "recurringGroup" -> SimpleForm("New group", listOf("Group name"), listOf(""), busy, close) { values, _ ->
-                model.act(close) { require(values[0].isNotBlank()); model.repo.dao.put(RecurringGroup(values[0].trim().take(120))) }
-            }
+            route == "recurringGroup" -> RecurringGroupEditor(model, busy, close)
             route.startsWith("toggleRecurring:") || route.startsWith("deleteRecurring:") -> {
                 val template = data.templates.find { it.id == id }
                 if(template == null) MissingRecordNotice(close)
@@ -98,19 +63,7 @@ internal fun MainForms(
                 ReservationEditor(model, data, null, scope, busy, close = close)
             route == "split" -> data.ledger.profile?.let { BudgetForm(model, it, busy, close) }
             route == "payday" ->
-                data.ledger.profile?.let { profile ->
-                    SimpleForm(
-                        "Start a new period",
-                        listOf("Next payday (YYYY-MM-DD)"),
-                        listOf(nextPayday(profile, model.repo.today).toString()),
-                        busy,
-                        close,
-                        description =
-                            "Start the budget period today. Record received pay separately in Activity; this change adds no money.",
-                    ) { v, _ ->
-                        model.act(close) { model.repo.confirmPayday(LocalDate.parse(v[0]), 0) }
-                    }
-                }
+                data.ledger.profile?.let { NewPeriodEditor(model, it, busy, close) }
             route == "limit" -> LimitEditor(model, data, null, scope, busy, close)
             route.startsWith("editLimit:") ->
                 data.limits
@@ -119,31 +72,7 @@ internal fun MainForms(
             route.startsWith("editTx:") -> {
                 val t = data.ledger.transactions.firstOrNull { it.id == id }
                 if (t == null) MissingRecordNotice(close)
-                else
-                    SimpleForm(
-                        "Edit record",
-                        listOf("Description", "Category", "Date (YYYY-MM-DD)"),
-                        listOf(t.description, t.category, t.date),
-                        busy,
-                        close,
-                        choices =
-                            listOf(
-                                "Budget group" to
-                                    listOf(t.bucket) +
-                                        listOf("NEEDS", "WANTS", "SAVINGS").filter {
-                                            it != t.bucket
-                                        },
-                                "Action" to listOf("Save edits", "Delete record"),
-                            ),
-                        description =
-                            "Amounts and account movements stay together. To correct an amount, delete this record and re-enter it.",
-                    ) { v, c ->
-                        if (c[1] == "Delete record") setForm("delete:${t.id}")
-                        else
-                            model.act(close) {
-                                model.repo.editRecord(t.id, v[0], v[1], c[0], LocalDate.parse(v[2]))
-                            }
-                    }
+                else RecordEditor(model, data, t, busy, close) { setForm("delete:${t.id}") }
             }
             route.startsWith("editAccount:") -> {
                 val row = data.ledger.accounts.firstOrNull { it.account.id == id }

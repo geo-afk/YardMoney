@@ -107,12 +107,16 @@ class EndToEndQualityTest {
         for (destination in listOf("Activity", "Plan", "More", "Home")) {
             compose.onNodeWithContentDescription(destination).performClick().assertIsSelected()
         }
+        // Pages left out of the bar are one tap away on More.
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Shop").performScrollTo().performClick()
+        awaitText("New shopping list")
         compose.onNodeWithContentDescription("Account details").performClick()
         compose.onNodeWithText("Add account").performScrollTo().performClick()
         field("Name").performTextInput("Savings 🏦")
         field("Opening balance (J$)").performTextReplacement("0")
         closeSoftKeyboard()
-        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Save account").performClick()
         compose.waitUntil(10000) { runBlocking { app.repository.dao.readAccounts().size == 2 } }
         assertEquals(2, app.repository.dao.readAccounts().size)
     }

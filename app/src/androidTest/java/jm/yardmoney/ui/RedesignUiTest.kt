@@ -44,28 +44,6 @@ class RedesignUiTest {
     }
 
     @Test
-    fun editorStateFollowsDifferentInitialRecordInsteadOfRememberingTheFirst() {
-        compose.setContent {
-            var second by remember { mutableStateOf(false) }
-            MaterialTheme {
-                SimpleForm(
-                    "Edit this reservation",
-                    listOf("Name"),
-                    listOf(if (second) "Water" else "Internet"),
-                    false,
-                    {},
-                ) { _, _ ->
-                    second = true
-                }
-            }
-        }
-        compose.onNode(hasSetTextAction() and hasText("Internet")).assertExists()
-        compose.onNodeWithText("Save").performClick()
-        compose.onNode(hasSetTextAction() and hasText("Water")).assertExists()
-        compose.onNodeWithText("Internet").assertDoesNotExist()
-    }
-
-    @Test
     fun accountPickerCanReturnToCombinedScope() {
         var result: String? = null
         compose.setContent {
