@@ -82,4 +82,68 @@ class ActivityExplorerTest {
         assertEquals(0L, activityBins(emptyList(), today, today).single().amount)
         assertTrue(activityBins(emptyList(), today.plusDays(1), today).isEmpty())
     }
+
+    @Test
+    fun weekMonthAndYearWindowsStepBackAndCompareTheSameDays() {
+        // 2026-10-02 is a Friday.
+        val week = activityWindow("WEEK", 0, today, today, null, null, null)
+        assertEquals(LocalDate.of(2026, 9, 28), week.from)
+        assertEquals(LocalDate.of(2026, 10, 4), week.to)
+        assertEquals(today, week.seen)
+        assertEquals("This week", week.title)
+        assertEquals(LocalDate.of(2026, 9, 21) to LocalDate.of(2026, 9, 25), week.previous)
+        assertEquals("the same days last week", week.compareLabel)
+
+        val lastWeek = activityWindow("WEEK", 1, today, today, null, null, null)
+        assertEquals("Last week", lastWeek.title)
+        assertEquals(lastWeek.to, lastWeek.seen)
+        assertEquals("the week before", lastWeek.compareLabel)
+
+        val august = activityWindow("MONTH", 2, today, today, null, null, null)
+        assertEquals(LocalDate.of(2026, 8, 1), august.from)
+        assertEquals(LocalDate.of(2026, 8, 31), august.to)
+        assertEquals("August 2026", august.title)
+
+        val year = activityWindow("YEAR", 0, today, today, null, null, null)
+        assertEquals(LocalDate.of(2026, 1, 1), year.from)
+        assertEquals(LocalDate.of(2026, 12, 31), year.to)
+        assertTrue(year.steps)
+    }
+
+    @Test
+    fun customWindowStopsAtTodayAndAllStartsAtTheFirstRecord() {
+        val custom =
+            activityWindow(
+                "CUSTOM",
+                0,
+                today,
+                today,
+                null,
+                LocalDate.of(2026, 9, 1),
+                LocalDate.of(2026, 12, 1),
+            )
+        assertEquals(LocalDate.of(2026, 9, 1), custom.from)
+        assertEquals(today, custom.to)
+        assertFalse(custom.steps)
+        assertEquals("the 32 days before", custom.compareLabel)
+
+        val all = activityWindow("ALL", 0, today, today, LocalDate.of(2025, 5, 5), null, null)
+        assertEquals(LocalDate.of(2025, 5, 5), all.from)
+        assertNull(all.previous)
+    }
+
+    @Test
+    fun recordsBetweenDatesIncludeBothEnds() {
+        val rows =
+            listOf(
+                tx("before", "EXPENSE", 1, "2026-09-27"),
+                tx("first", "EXPENSE", 1, "2026-09-28"),
+                tx("last", "EXPENSE", 1, "2026-10-02"),
+                tx("income", "INCOME", 1, "2026-10-01"),
+            )
+        assertEquals(
+            listOf("last", "first"),
+            activityRecords(rows, "EXPENSE", LocalDate.of(2026, 9, 28), today).map { it.id },
+        )
+    }
 }

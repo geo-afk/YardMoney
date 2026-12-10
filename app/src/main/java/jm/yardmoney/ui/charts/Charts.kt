@@ -26,10 +26,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import jm.yardmoney.core.Money
 import jm.yardmoney.ui.LocalMotion
@@ -194,6 +196,11 @@ internal fun PeriodBars(
     noun: String = "spent",
     /** Name bars and axis ends by month ("October 2026", "Oct") instead of by date. */
     monthly: Boolean = false,
+    /**
+     * Amounts down the side (top, half, zero) and dates under the bars, for a chart big enough
+     * to be read on its own. Without it only the first and last dates show.
+     */
+    axes: Boolean = false,
 ) {
     if (bins.isEmpty()) return
     val grow = rememberGrowth(bins)
@@ -223,92 +230,175 @@ internal fun PeriodBars(
             if (focus != null)
                 "${label(focus)} · ${Money.format(focus.amount)} · ${focus.count} " +
                     if (focus.count == 1) "record" else "records"
+            else if (axes)
+                typicalMinor?.let { "Dashed line is typical, ${Money.format(it)}" }
+                    ?: "Tap or drag across the bars to see each total"
             else "Scale to ${Money.format(scaleMax)} at the top line" +
                 (typicalMinor?.let { " · dashed line is typical, ${Money.format(it)}" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Canvas(
-            Modifier.fillMaxWidth()
-                .height(height)
-                .testTag("Period bars")
-                .pointerInput(bins.size) {
-                    detectTapGestures { offset ->
-                        val index =
-                            (offset.x / size.width * bins.size).toInt().coerceIn(0, bins.size - 1)
-                        choose(if (index == pending) null else index)
-                    }
-                }
-                .pointerInput(bins.size) {
-                    fun at(x: Float) = (x / size.width * bins.size).toInt().coerceIn(0, bins.size - 1)
-                    detectHorizontalDragGestures(
-                        onDragStart = { choose(at(it.x)) },
-                        onHorizontalDrag = { change, _ -> choose(at(change.position.x)) },
-                    )
-                }
-                .clearAndSetSemantics {
-                    contentDescription =
-                        "Bar chart, ${bins.size} bars, scale to ${Money.format(scaleMax)}. " +
-                            (typicalMinor?.let { "Typical ${Money.format(it)}. " } ?: "") +
-                            bins.joinToString(". ") { "${label(it)}: ${Money.format(it.amount)} $noun" }
-                    if (select != null)
-                        customActions =
-                            bins.mapIndexed { i, bin ->
-                                CustomAccessibilityAction("Show ${label(bin)}") {
-                                    select(i)
-                                    true
-                                }
-                            } +
-                                listOfNotNull(
-                                    selected?.let {
-                                        CustomAccessibilityAction("Clear selection") {
-                                            select(null)
+        Row(Modifier.fillMaxWidth()) {
+            if (axes) {
+                AxisAmounts(scaleMax, height)
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Canvas(
+                    Modifier.fillMaxWidth()
+                        .height(height)
+                        .testTag("Period bars")
+                        .pointerInput(bins.size) {
+                            detectTapGestures { offset ->
+                                val index =
+                                    (offset.x / size.width * bins.size).toInt().coerceIn(0, bins.size - 1)
+                                choose(if (index == pending) null else index)
+                            }
+                        }
+                        .pointerInput(bins.size) {
+                            fun at(x: Float) = (x / size.width * bins.size).toInt().coerceIn(0, bins.size - 1)
+                            detectHorizontalDragGestures(
+                                onDragStart = { choose(at(it.x)) },
+                                onHorizontalDrag = { change, _ -> choose(at(change.position.x)) },
+                            )
+                        }
+                        .clearAndSetSemantics {
+                            contentDescription =
+                                "Bar chart, ${bins.size} bars, scale to ${Money.format(scaleMax)}. " +
+                                    (typicalMinor?.let { "Typical ${Money.format(it)}. " } ?: "") +
+                                    bins.joinToString(". ") { "${label(it)}: ${Money.format(it.amount)} $noun" }
+                            if (select != null)
+                                customActions =
+                                    bins.mapIndexed { i, bin ->
+                                        CustomAccessibilityAction("Show ${label(bin)}") {
+                                            select(i)
                                             true
                                         }
-                                    }
-                                )
+                                    } +
+                                        listOfNotNull(
+                                            selected?.let {
+                                                CustomAccessibilityAction("Clear selection") {
+                                                    select(null)
+                                                    true
+                                                }
+                                            }
+                                        )
+                        }
+                ) {
+                    val slot = size.width / bins.size
+                    val barWidth = (slot * .68f).coerceAtMost(28.dp.toPx())
+                    val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+                    // A faint top line marks the scale value named in the header.
+                    drawLine(grid.copy(alpha = grid.alpha * .5f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                    if (axes)
+                        drawLine(
+                            grid.copy(alpha = grid.alpha * .5f),
+                            Offset(0f, size.height / 2),
+                            Offset(size.width, size.height / 2),
+                            1.dp.toPx(),
+                        )
+                    // Bars round only at the top: their rounded bottoms are drawn below the baseline
+                    // and clipped away, so each bar sits square on the axis.
+                    clipRect(bottom = size.height) {
+                        bins.forEachIndexed { i, bin ->
+                            if (bin.amount <= 0) return@forEachIndexed
+                            val barHeight =
+                                (size.height * ChartMath.fraction(bin.amount, scaleMax) * grow)
+                                    .coerceAtLeast(2.dp.toPx())
+                            val fill = if (selected == null || selected == i) color else muted
+                            drawRoundRect(
+                                fill,
+                                topLeft = Offset(slot * i + (slot - barWidth) / 2, size.height - barHeight),
+                                size = Size(barWidth, barHeight + radius.y),
+                                cornerRadius = radius,
+                            )
+                        }
+                    }
+                    typicalMinor?.takeIf { it > 0 }?.let {
+                        val y = size.height * (1f - ChartMath.fraction(it, scaleMax))
+                        drawLine(
+                            reference,
+                            Offset(0f, y),
+                            Offset(size.width, y),
+                            1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                        )
+                    }
                 }
-        ) {
-            val slot = size.width / bins.size
-            val barWidth = (slot * .68f).coerceAtMost(28.dp.toPx())
-            val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-            drawLine(grid, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
-            // A faint top line marks the scale value named in the header.
-            drawLine(grid.copy(alpha = grid.alpha * .5f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-            // Bars round only at the top: their rounded bottoms are drawn below the baseline
-            // and clipped away, so each bar sits square on the axis.
-            clipRect(bottom = size.height) {
-                bins.forEachIndexed { i, bin ->
-                    if (bin.amount <= 0) return@forEachIndexed
-                    val barHeight =
-                        (size.height * ChartMath.fraction(bin.amount, scaleMax) * grow)
-                            .coerceAtLeast(2.dp.toPx())
-                    val fill = if (selected == null || selected == i) color else muted
-                    drawRoundRect(
-                        fill,
-                        topLeft = Offset(slot * i + (slot - barWidth) / 2, size.height - barHeight),
-                        size = Size(barWidth, barHeight + radius.y),
-                        cornerRadius = radius,
-                    )
-                }
+                if (axes) AxisDates(bins, monthly)
             }
-            typicalMinor?.takeIf { it > 0 }?.let {
-                val y = size.height * (1f - ChartMath.fraction(it, scaleMax))
-                drawLine(
-                    reference,
-                    Offset(0f, y),
-                    Offset(size.width, y),
-                    1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+        }
+        if (!axes)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val month = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+                ChartNote(if (monthly) bins.first().start.format(month) else designDate(bins.first().start))
+                if (bins.size > 1)
+                    ChartNote(if (monthly) bins.last().start.format(month) else designDate(bins.last().end))
+            }
+    }
+}
+
+/** Top, half and zero amounts beside a bar chart, level with its gridlines. */
+@Composable
+private fun AxisAmounts(scaleMax: Long, height: Dp) {
+    val style = MaterialTheme.typography.labelSmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.height(height).clearAndSetSemantics {}) {
+        listOf(
+                Alignment.TopEnd to scaleMax,
+                Alignment.CenterEnd to scaleMax / 2,
+                Alignment.BottomEnd to 0L,
+            )
+            .forEach { (align, amount) ->
+                Text(
+                    ChartMath.compact(amount),
+                    Modifier.align(align),
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
+    }
+}
+
+/**
+ * Dates under the bars, as many as fit without touching: every day of a week by name, every
+ * few days of a month by number, and months or years by short name.
+ */
+@Composable
+private fun AxisDates(bins: List<PeriodBin>, monthly: Boolean) {
+    val first = bins.first()
+    val pattern =
+        when {
+            monthly -> "MMM"
+            first.start == first.end && bins.size <= 7 -> "EEE"
+            first.start == first.end -> "d"
+            ChronoUnit.DAYS.between(first.start, first.end) > 31 -> "uuuu"
+            else -> "MMM d"
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val month = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
-            ChartNote(if (monthly) bins.first().start.format(month) else designDate(bins.first().start))
-            if (bins.size > 1)
-                ChartNote(if (monthly) bins.last().start.format(month) else designDate(bins.last().end))
-        }
+    val format = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
+    val style = MaterialTheme.typography.labelSmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+            val tick = 44.dp
+            if (maxWidth < tick) return@BoxWithConstraints
+            val fits = (maxWidth / tick).toInt().coerceAtLeast(1)
+            val step = (bins.size + fits - 1) / fits
+            val slot = maxWidth / bins.size
+            for (i in bins.indices step step) {
+                val x = (slot * i + slot / 2 - tick / 2).coerceIn(0.dp, maxWidth - tick)
+                Text(
+                    bins[i].start.format(format),
+                    Modifier.offset(x = x).width(tick),
+                    style = style,
+                    color = color,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
     }
 }
 

@@ -133,4 +133,27 @@ class ChartMathTest {
         assertEquals("100%", ChartMath.percent(5, 4))
         assertEquals("0%", ChartMath.percent(5, 0))
     }
+
+    @Test
+    fun compactAxisAmountsStayShort() {
+        assertEquals("J$0", ChartMath.compact(0))
+        assertEquals("J$750", ChartMath.compact(75_000))
+        assertEquals("J$1.5k", ChartMath.compact(150_000))
+        assertEquals("J$12k", ChartMath.compact(1_200_000))
+        assertEquals("J$10k", ChartMath.compact(996_000))
+        assertEquals("J$1.2M", ChartMath.compact(120_000_000))
+    }
+
+    @Test
+    fun binUnitMatchesPeriodBins() {
+        val start = java.time.LocalDate.of(2026, 1, 1)
+        assertEquals(BinUnit.DAY, ChartMath.binUnit(start, start.plusDays(6)))
+        assertEquals(BinUnit.DAY, ChartMath.binUnit(start, start.plusDays(30)))
+        assertEquals(BinUnit.WEEK, ChartMath.binUnit(start, start.plusDays(60)))
+        assertEquals(BinUnit.MONTH, ChartMath.binUnit(start, start.plusYears(1).minusDays(1)))
+        assertEquals(
+            12,
+            ChartMath.periodBins(start, start.plusYears(1).minusDays(1), emptyList()).size,
+        )
+    }
 }

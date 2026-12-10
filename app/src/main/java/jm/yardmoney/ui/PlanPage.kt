@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import jm.yardmoney.ui.charts.ChartMath
+import jm.yardmoney.ui.charts.MeterBar
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
 
@@ -353,7 +354,7 @@ private fun PlanOverview(
     }
     HomePanel {
         PlanTitle("Coming up")
-        PlanMuted("Before payday ${homeDate(p.nextPayday)}")
+        PaydayRow(LocalDate.parse(p.nextPayday), today) { open("payday") }
         val due = plannedDue(data).sortedBy { it.commitment.dueDate }.take(3)
         if (due.isEmpty()) PlanMuted("No payments due before payday.")
         due.forEach { row ->
@@ -380,8 +381,9 @@ private fun PlanOverview(
         if (LocalDate.parse(p.nextPayday) <= today)
             PlanAction("Start a new pay period", true) { open("payday") }
     }
+    PlanLimits(data, today, open)
     HomePanel {
-        PlanTitle("Projected savings")
+        PlanTitle("Savings")
         Text(
             "${Money.format(totals.spent[2] + totals.committed[2])} of ${Money.format(totals.allocation[2])}",
             fontSize = 26.sp,
@@ -398,6 +400,21 @@ private fun PlanOverview(
         ) {
             open(if (remaining > 0) "saveToSavings:$remaining" else "accounts")
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Goals", Modifier.semantics { heading() }, fontWeight = FontWeight.Bold)
+        if (data.ledger.goals.isEmpty())
+            PlanMuted("No goals yet. A goal shows how close you are to a target.")
+        data.ledger.goals.forEach { goal ->
+            MeterBar(
+                goal.goal.name,
+                goal.goal.targetMinor,
+                goal.savedMinor,
+                budgetGroupColor("SAVINGS"),
+                usedWord = "saved",
+                leftWord = "to go",
+            )
+        }
+        PlanAction("Create a savings goal") { open("goal") }
     }
     HomePanel {
         // Stacked rather than side by side, so the amount never wraps mid-word at large text sizes.
@@ -407,15 +424,71 @@ private fun PlanOverview(
             OutlinedButton(onClick = { open("safeExplanation") }) { Text("See how") }
         }
     }
-    // Keep established controls available below the new overview.
-    TextButton(onClick = { open("payday") }) { Text("Payday · ${homeDate(p.nextPayday)}") }
-    TextButton(onClick = { open("limit") }) { Text("Set category limit") }
-    data.limits.forEach { limit ->
-        TextButton(onClick = { open("editLimit:${limit.id}") }) {
-            Text("${limit.category} · ${Money.format(limit.limitMinor)}")
+}
+
+/** "Next payday Fri, Dec 19 · in 9 days", with a button to change it. */
+@Composable
+private fun PaydayRow(payday: LocalDate, today: LocalDate, change: () -> Unit) {
+    val days = ChronoUnit.DAYS.between(today, payday)
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(
+                "Next payday ${payday.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.ENGLISH))}",
+                fontWeight = FontWeight.SemiBold,
+            )
+            PlanMuted(
+                when {
+                    days < 0 -> "Passed ${-days} ${if (days == -1L) "day" else "days"} ago"
+                    days == 0L -> "Today"
+                    days == 1L -> "Tomorrow"
+                    else -> "In $days days · payments below are due before then"
+                }
+            )
+        }
+        TextButton(onClick = change, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Change payday")
         }
     }
-    TextButton(onClick = { open("goal") }) { Text("Create a savings goal") }
+}
+
+/**
+ * Each category limit as a meter of what this pay period has spent against it. Tapping one opens
+ * it for editing.
+ */
+@Composable
+private fun PlanLimits(data: FinanceSnapshot, today: LocalDate, open: (String) -> Unit) {
+    val usage = remember(data, today) { categoryLimitUsage(data, today) }
+    HomePanel {
+        PlanTitle("Category limits")
+        PlanMuted(
+            if (data.limits.isEmpty())
+                "Cap a category, such as eating out, and see how close this pay period gets."
+            else "This pay period · tap a limit to change it"
+        )
+        data.limits
+            .sortedByDescending { ChartMath.fraction(usage[it.id] ?: 0, it.limitMinor) }
+            .forEach { limit ->
+                Surface(
+                    onClick = { open("editLimit:${limit.id}") },
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    MeterBar(
+                        "${limit.category} · ${Money.format(limit.limitMinor)}",
+                        limit.limitMinor,
+                        usage[limit.id] ?: 0,
+                        budgetGroupColor(limit.bucket),
+                        Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            }
+        PlanAction("Set category limit") { open("limit") }
+    }
 }
 
 /** Spent in the group colour, committed hatched in the same colour, a tick at today's pace. */

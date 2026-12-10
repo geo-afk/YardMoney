@@ -126,6 +126,30 @@ class ActivityPlanDesignUiTest {
     }
 
     @Test
+    fun activityChartPeriodsStepAndExpand() {
+        show("Activity")
+        compose.onNodeWithText("Pay period").assertIsSelected()
+        compose.onNodeWithText("Week").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("This week").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Later week").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Earlier week").performClick()
+        compose.onNodeWithText("Last week").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Later week").performClick()
+        compose.onNodeWithText("This week").assertIsDisplayed()
+        compose.onNodeWithText("Year").performScrollTo().performClick()
+        compose.onNodeWithText("This year").assertIsDisplayed()
+        compose
+            .onNodeWithTag("Period bars")
+            .assert(hasContentDescription("October 2026", substring = true))
+        compose.onNodeWithContentDescription("Expand chart").performClick()
+        compose.onNodeWithTag("Expanded activity chart").assertIsDisplayed()
+        compose.onNodeWithText("By category").performScrollTo().assertIsDisplayed()
+        shot("activity-expanded")
+        compose.onNodeWithContentDescription("Close chart").performClick()
+        compose.onNodeWithTag("Expanded activity chart").assertDoesNotExist()
+    }
+
+    @Test
     fun planBucketsLimitsAndSummaryActions() {
         var route = ""
         show("Plan", open = { route = it })
@@ -134,6 +158,10 @@ class ActivityPlanDesignUiTest {
         shot("plan-top")
         compose.onNodeWithText("Edit split · 50 / 30 / 20").performScrollTo().performClick()
         assertEquals("split", route)
+        compose.onNodeWithText("Change payday").performScrollTo().performClick()
+        assertEquals("payday", route)
+        compose.onNodeWithText("Set category limit").performScrollTo().performClick()
+        assertEquals("limit", route)
         compose.onNodeWithText("Create a savings goal").performScrollTo().performClick()
         assertEquals("goal", route)
         compose.onNodeWithText("See all recurring").performScrollTo().performClick()
@@ -145,7 +173,7 @@ class ActivityPlanDesignUiTest {
     @Test
     fun activityAtDoubleTextSize() {
         show("Activity", large = true)
-        compose.onNodeWithText("Scale to", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Pay period").assertIsSelected()
         compose.onNodeWithTag("Period bars").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Search transactions").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Expense records").performScrollTo().assertIsDisplayed()

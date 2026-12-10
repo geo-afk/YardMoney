@@ -80,8 +80,8 @@ class BudgetActivityUiTest {
         compose.onNodeWithText("Needs · 50%").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Wants · 30%").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Savings · 20%").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Food · J$50").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Leisure · J$30").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Food · J$50", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Leisure · J$30", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Create a savings goal").performScrollTo().assertIsDisplayed()
     }
 }
