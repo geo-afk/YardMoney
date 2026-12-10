@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -354,9 +355,7 @@ private fun PlanOverview(
     }
     HomePanel {
         PlanTitle("Coming up")
-        // Moving payday starts a new period, so the button says so; once payday has come, the
-        // bigger "Start a new pay period" button below takes over.
-        PaydayRow(LocalDate.parse(p.nextPayday), today) { open("payday") }
+        PlanMuted("Before payday ${homeDate(p.nextPayday)}")
         val due = plannedDue(data).sortedBy { it.commitment.dueDate }.take(3)
         if (due.isEmpty()) PlanMuted("No payments due before payday.")
         due.forEach { row ->
@@ -416,7 +415,6 @@ private fun PlanOverview(
                 leftWord = "to go",
             )
         }
-        PlanAction("Create a savings goal") { open("goal") }
     }
     HomePanel {
         // Stacked rather than side by side, so the amount never wraps mid-word at large text sizes.
@@ -426,36 +424,64 @@ private fun PlanOverview(
             OutlinedButton(onClick = { open("safeExplanation") }) { Text("See how") }
         }
     }
+    HomePanel {
+        PlanTitle("Payday and goals")
+        val payday = LocalDate.parse(p.nextPayday)
+        val days = ChronoUnit.DAYS.between(today, payday)
+        // The payday flow starts a new period from today, so the detail says so.
+        PlanLink(
+            Icons.Default.Event,
+            "Payday · ${payday.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.ENGLISH))}",
+            when {
+                days < 0 -> "Passed ${-days} ${if (days == -1L) "day" else "days"} ago · start a new pay period"
+                days == 0L -> "Today · start a new pay period"
+                days == 1L -> "Tomorrow · or start a new pay period now"
+                else -> "In $days days · or start a new pay period now"
+            },
+        ) {
+            open("payday")
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        PlanLink(
+            Icons.Default.Savings,
+            "Create a savings goal",
+            "Put money aside for something specific",
+        ) {
+            open("goal")
+        }
+    }
 }
 
-/** "Next payday Fri, Dec 19 · in 9 days", with a button to start the next period early. */
+/** One settings-style row: an icon, what it opens, a line of detail, and an arrow. */
 @Composable
-private fun PaydayRow(payday: LocalDate, today: LocalDate, change: () -> Unit) {
-    val days = ChronoUnit.DAYS.between(today, payday)
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
+private fun PlanLink(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    detail: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
-            Text(
-                "Next payday ${payday.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.ENGLISH))}",
-                fontWeight = FontWeight.SemiBold,
-            )
-            PlanMuted(
-                when {
-                    days < 0 -> "Passed ${-days} ${if (days == -1L) "day" else "days"} ago"
-                    days == 0L -> "Today"
-                    days == 1L -> "Tomorrow"
-                    else -> "In $days days · payments below are due before then"
-                }
-            )
-        }
-        if (days > 0)
-            TextButton(onClick = change, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Start new period")
+        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            PlanMuted(detail)
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
