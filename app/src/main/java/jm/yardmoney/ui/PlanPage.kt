@@ -354,6 +354,8 @@ private fun PlanOverview(
     }
     HomePanel {
         PlanTitle("Coming up")
+        // Moving payday starts a new period, so the button says so; once payday has come, the
+        // bigger "Start a new pay period" button below takes over.
         PaydayRow(LocalDate.parse(p.nextPayday), today) { open("payday") }
         val due = plannedDue(data).sortedBy { it.commitment.dueDate }.take(3)
         if (due.isEmpty()) PlanMuted("No payments due before payday.")
@@ -426,7 +428,7 @@ private fun PlanOverview(
     }
 }
 
-/** "Next payday Fri, Dec 19 · in 9 days", with a button to change it. */
+/** "Next payday Fri, Dec 19 · in 9 days", with a button to start the next period early. */
 @Composable
 private fun PaydayRow(payday: LocalDate, today: LocalDate, change: () -> Unit) {
     val days = ChronoUnit.DAYS.between(today, payday)
@@ -450,9 +452,10 @@ private fun PaydayRow(payday: LocalDate, today: LocalDate, change: () -> Unit) {
                 }
             )
         }
-        TextButton(onClick = change, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Change payday")
-        }
+        if (days > 0)
+            TextButton(onClick = change, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Start new period")
+            }
     }
 }
 
@@ -471,7 +474,11 @@ private fun PlanLimits(data: FinanceSnapshot, today: LocalDate, open: (String) -
             else "This pay period · tap a limit to change it"
         )
         data.limits
-            .sortedByDescending { ChartMath.fraction(usage[it.id] ?: 0, it.limitMinor) }
+            // Unclamped, so the furthest over its limit comes first.
+            .sortedByDescending {
+                if (it.limitMinor <= 0) Double.MAX_VALUE
+                else (usage[it.id] ?: 0).toDouble() / it.limitMinor
+            }
             .forEach { limit ->
                 Surface(
                     onClick = { open("editLimit:${limit.id}") },

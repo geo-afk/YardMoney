@@ -42,7 +42,9 @@ internal fun ActivityPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val start = LocalDate.parse(requireNotNull(data.ledger.profile).periodStart)
     var kind by rememberSaveable { mutableStateOf("EXPENSE") }
-    var range by rememberSaveable { mutableStateOf("PERIOD") }
+    var savedRange by rememberSaveable { mutableStateOf("PERIOD") }
+    // A range saved by an older version (such as "SIX_MONTHS") falls back to the pay period.
+    val range = savedRange.takeIf { it in activityRanges } ?: "PERIOD"
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var customFrom by rememberSaveable { mutableStateOf("") }
     var customTo by rememberSaveable { mutableStateOf("") }
@@ -140,7 +142,7 @@ internal fun ActivityPage(
         keyboard?.hide()
         if (id == "CUSTOM") pickingDates = true
         else {
-            range = id
+            savedRange = id
             offset = 0
         }
         Unit
@@ -151,10 +153,11 @@ internal fun ActivityPage(
             customFrom.takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
             customTo.takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
             today,
+            earliest,
             done = { from, to ->
                 customFrom = from.toString()
                 customTo = to.toString()
-                range = "CUSTOM"
+                savedRange = "CUSTOM"
                 offset = 0
                 pickingDates = false
             },

@@ -162,7 +162,7 @@ class ActivityPlanDesignUiTest {
         shot("plan-top")
         compose.onNodeWithText("Edit split · 50 / 30 / 20").performScrollTo().performClick()
         assertEquals("split", route)
-        compose.onNodeWithText("Change payday").performScrollTo().performClick()
+        compose.onNodeWithText("Start new period").performScrollTo().performClick()
         assertEquals("payday", route)
         compose.onNodeWithText("Set category limit").performScrollTo().performClick()
         assertEquals("limit", route)

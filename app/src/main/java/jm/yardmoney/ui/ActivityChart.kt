@@ -209,6 +209,7 @@ internal fun ActivityDatesDialog(
     from: LocalDate?,
     to: LocalDate?,
     today: LocalDate,
+    earliest: LocalDate?,
     done: (LocalDate, LocalDate) -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -219,7 +220,7 @@ internal fun ActivityDatesDialog(
         rememberDateRangePickerState(
             initialSelectedStartDateMillis = from?.let(::millis),
             initialSelectedEndDateMillis = to?.let(::millis),
-            yearRange = 2000..today.year,
+            yearRange = minOf(earliest?.year ?: today.year, today.year - 5)..today.year,
             selectableDates =
                 object : SelectableDates {
                     override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= last
