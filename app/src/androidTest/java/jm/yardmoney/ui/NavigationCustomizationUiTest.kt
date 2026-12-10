@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -22,7 +23,7 @@ class NavigationCustomizationUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun pinnedDestinationsAreCappedAtFiveAndAllFitOnScreen() {
+    fun extraTabsWaitOnASecondPageBehindAFirmSwipeOrTheArrow() {
         val prefs = InstrumentationRegistry.getInstrumentation().targetContext.navigationPrefs()
         val original = prefs.getString(Prefs.NAV_TABS, null)
         prefs
@@ -33,7 +34,7 @@ class NavigationCustomizationUiTest {
         try {
             compose.setContent {
                 YardTheme {
-                    Box(Modifier.width(320.dp)) {
+                    Box(Modifier.width(400.dp)) {
                         MoneyNavigation(
                             "Home",
                             { selected = it },
@@ -44,18 +45,59 @@ class NavigationCustomizationUiTest {
                 }
             }
             assertEquals(
-                listOf("Home", "Activity", "Plan", "Shop", "More"),
+                allMoneyDestinations.map { it.label },
                 navigationTabs(prefs.getString(Prefs.NAV_TABS, null)),
             )
-            // The bar draws exactly those five tabs, never the full list.
-            compose
-                .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-                .assertCountEquals(5)
-            // No scrolling: every pinned tab is already on screen.
-            compose.onNodeWithContentDescription("Shop").assertIsDisplayed().performClick()
+            fun firstPageShows() {
+                compose
+                    .onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                    .assertCountEquals(5)
+                compose.onNodeWithContentDescription("Home").assertIsDisplayed()
+                // The second page is hidden from TalkBack as well as from sight.
+                compose.onNodeWithContentDescription("Insights").assertDoesNotExist()
+            }
+            fun secondPageShows() {
+                compose.onNodeWithContentDescription("Insights").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Home").assertDoesNotExist()
+            }
+            firstPageShows()
+            compose.onNodeWithContentDescription("Shop").performClick()
             assertEquals("Shop", selected)
-            compose.onNodeWithContentDescription("Home").assertIsDisplayed().performClick()
-            assertEquals("Home", selected)
+
+            // A short, slow drag springs back.
+            compose.onNodeWithTag("Navigation pages").performTouchInput {
+                swipe(centerRight - Offset(8f, 0f), center, durationMillis = 900)
+            }
+            compose.waitForIdle()
+            firstPageShows()
+
+            // A full, deliberate swipe flips to the second page, and back.
+            compose.onNodeWithTag("Navigation pages").performTouchInput {
+                swipeLeft(durationMillis = 400)
+            }
+            compose.waitForIdle()
+            secondPageShows()
+            compose.onNodeWithContentDescription("Search").performClick()
+            assertEquals("Search", selected)
+            compose.onNodeWithTag("Navigation pages").performTouchInput {
+                swipeRight(durationMillis = 400)
+            }
+            compose.waitForIdle()
+            firstPageShows()
+
+            // One tap on the arrow does the same, for anyone who can't swipe.
+            compose
+                .onNodeWithContentDescription("Show more tabs")
+                .assertHeightIsAtLeast(48.dp)
+                .assertWidthIsAtLeast(48.dp)
+                .performClick()
+            compose.waitForIdle()
+            secondPageShows()
+            compose.onNodeWithContentDescription("Accounts").performClick()
+            assertEquals("Accounts", selected)
+            compose.onNodeWithContentDescription("Show first tabs").performClick()
+            compose.waitForIdle()
+            firstPageShows()
         } finally {
             prefs
                 .edit()
@@ -65,6 +107,19 @@ class NavigationCustomizationUiTest {
                 }
                 .commit()
         }
+    }
+
+    @Test
+    fun barOpensOnThePageThatHoldsTheCurrentTab() {
+        val tabs = listOf("Home", "Activity", "Plan", "Shop", "More", "Insights", "Search")
+        compose.setContent {
+            YardTheme {
+                Box(Modifier.width(360.dp)) { MoneyNavigation("Search", {}, {}, tabs = tabs) }
+            }
+        }
+        compose.onNodeWithContentDescription("Search").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithContentDescription("Home").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show first tabs").assertIsDisplayed()
     }
 
     @Test

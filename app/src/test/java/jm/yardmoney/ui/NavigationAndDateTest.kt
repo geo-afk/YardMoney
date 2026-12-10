@@ -19,15 +19,19 @@ class NavigationAndDateTest {
             listOf("Search", "Insights", "More"),
             navigationTabs("Search|unknown|Search|Insights"),
         )
-        // Capped at five, keeping More even when it was saved last.
+        // More than five are kept for the bar's second page, and More is still added.
         assertEquals(
-            listOf("Home", "Activity", "Plan", "More", "Search"),
+            listOf("Home", "Activity", "Plan", "More", "Search", "Insights"),
             navigationTabs("Home|Activity|Plan|More|Search|Insights"),
         )
         assertEquals(
-            listOf("Home", "Activity", "Plan", "Shop", "More"),
+            listOf("Home", "Activity", "Plan", "Shop", "Insights", "Search", "More"),
             navigationTabs("Home|Activity|Plan|Shop|Insights|Search"),
         )
+        // Every destination fits in the bar's two pages.
+        val everything = allMoneyDestinations.map { it.label }
+        assertTrue(everything.size <= MaxNavigationTabs)
+        assertEquals(everything, navigationTabs(everything.joinToString("|")))
     }
 
     @Test
