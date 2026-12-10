@@ -268,9 +268,10 @@ private fun MainPages(
                                     )
                                 }
                             }
-                        IconButton(onClick = { tab = "Accounts" }) {
-                            Icon(Icons.Default.AccountBalanceWallet, "Account details")
-                        }
+                        if ("Accounts" !in navigationTabs)
+                            IconButton(onClick = { tab = "Accounts" }) {
+                                Icon(Icons.Default.AccountBalanceWallet, "Account details")
+                            }
                     }
                 MenuTransition(destination = tab, modifier = Modifier.weight(1f)) { destination ->
                     fun openPage(route: String) {
