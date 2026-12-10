@@ -202,16 +202,16 @@ internal fun NavigationPreferences() {
 }
 
 /** How far the bar moves for each pixel the finger moves. Below 1, so the bar feels heavy. */
-internal const val NavigationSwipeResistance = 0.5f
+internal const val NavigationSwipeResistance = 0.6f
 
 /** Share of a page the bar must travel (after resistance) before it flips when let go. */
-internal const val NavigationFlipThreshold = 0.35f
+internal const val NavigationFlipThreshold = 0.3f
 
 /** A flick at least this fast (finger speed per second) flips after a shorter drag. */
-private val NavigationFlickSpeed = 1500.dp
+private val NavigationFlickSpeed = 1200.dp
 
 /** Even a fast flick has to move the bar this far, so a brush of the thumb does nothing. */
-private const val NavigationFlickMinimum = 0.12f
+private const val NavigationFlickMinimum = 0.1f
 
 /** The arrow that flips pages with one tap, for anyone who can't or won't swipe. */
 private val NavigationArrowWidth = 48.dp
@@ -256,7 +256,7 @@ internal fun MoneyNavigation(
 
 /**
  * Five tabs at a time. The next page only comes into view after a deliberate sideways drag: the
- * bar moves at half the finger's speed and springs back unless it is pulled past
+ * bar moves at 60% of the finger's speed and springs back unless it is pulled past
  * [NavigationFlipThreshold] of a page (or flicked hard), with a tick when that point is crossed.
  * The arrow at the end does the same with a single tap, and is what TalkBack and keyboards use.
  */
