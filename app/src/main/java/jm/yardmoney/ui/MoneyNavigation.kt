@@ -237,7 +237,14 @@ internal fun MoneyNavigation(
                     val items = tabs.mapNotNull { name ->
                         allMoneyDestinations.find { it.label == name }
                     }
-                    val pages = items.chunked(TabsPerPage)
+                    // Five a page, but never under 48dp a tab: a very narrow window (split
+                    // screen) gets fewer tabs a page, and more pages behind the arrow.
+                    val fitting =
+                        ((maxWidth - NavigationArrowWidth) / 48.dp).toInt().coerceIn(1, TabsPerPage)
+                    val pages =
+                        if (items.size <= TabsPerPage && maxWidth / items.size.coerceAtLeast(1) >= 48.dp)
+                            listOf(items)
+                        else items.chunked(fitting)
                     if (pages.size <= 1)
                         NavigationPage(items, maxWidth, selected, select, add, addEnabled, true)
                     else PagedNavigation(pages, maxWidth, selected, select, add, addEnabled)
