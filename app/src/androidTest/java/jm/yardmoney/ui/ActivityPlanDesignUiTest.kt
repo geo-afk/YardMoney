@@ -147,6 +147,7 @@ class ActivityPlanDesignUiTest {
             .assert(hasContentDescription("October 2026", substring = true))
         compose.onNodeWithContentDescription("Expand chart").performClick()
         compose.onNodeWithTag("Expanded activity chart").assertIsDisplayed()
+        compose.onNodeWithTag("Activity bar amounts").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("By category").performScrollTo().assertIsDisplayed()
         shot("activity-expanded", tag = "Expanded activity chart")
         compose.onNodeWithContentDescription("Close chart").performClick()

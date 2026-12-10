@@ -1,6 +1,9 @@
 package jm.yardmoney.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -172,6 +177,7 @@ internal fun ActivityChartDialog(
                     IconButton(onClick = close) { Icon(Icons.Default.Close, "Close chart") }
                 }
                 ActivityChartBody(model, selected, select, chooseRange, step, editDates, tall)
+                ActivityBinList(model, selected, select)
                 val bin = selected?.let { model.bins.getOrNull(it) }
                 val rows =
                     if (bin == null) model.records
@@ -193,6 +199,45 @@ internal fun ActivityChartDialog(
                         .map { (name, list) -> name to Money.sum(list.map { it.amountMinor }) },
                     MaterialTheme.colorScheme.primary,
                     empty = "Nothing recorded on these dates.",
+                )
+            }
+        }
+    }
+}
+
+/** Every bar with money in it as a line of text, so exact amounts can be read and compared. */
+@Composable
+private fun ActivityBinList(model: ActivityChartModel, selected: Int?, select: (Int?) -> Unit) {
+    if (model.bins.none { it.amount > 0 }) return
+    Column(Modifier.testTag("Activity bar amounts")) {
+        model.bins.forEachIndexed { index, bin ->
+            if (bin.amount <= 0) return@forEachIndexed
+            val chosen = selected == index
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (chosen) MaterialTheme.colorScheme.secondaryContainer
+                        else androidx.compose.ui.graphics.Color.Transparent
+                    )
+                    .selectable(chosen, role = Role.Button) { select(if (chosen) null else index) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when {
+                        model.monthly -> bin.start.format(monthName)
+                        bin.start == bin.end -> designDate(bin.start)
+                        else -> "${designDate(bin.start)} to ${designDate(bin.end)}"
+                    },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "${bin.count} · ${Money.format(bin.amount)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
