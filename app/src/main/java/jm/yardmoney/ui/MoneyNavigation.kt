@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -273,7 +275,8 @@ private fun PagedNavigation(
     // 0 shows the first page and 1 the second; values in between are mid-swipe.
     var position by remember { mutableFloatStateOf(selectedPage.coerceAtLeast(0).toFloat()) }
     var settling by remember { mutableStateOf<Job?>(null) }
-    var dragOrigin by remember { mutableIntStateOf(0) }
+    // Where the bar was when the finger went down, even if it was still animating.
+    var dragStart by remember { mutableFloatStateOf(0f) }
     var armed by remember { mutableStateOf(false) }
 
     fun settle(target: Int, velocity: Float = 0f) {
@@ -299,7 +302,7 @@ private fun PagedNavigation(
     val dragState = rememberDraggableState { delta ->
         position =
             (position - delta * NavigationSwipeResistance / pageWidthPx).coerceIn(0f, last.toFloat())
-        val crossed = abs(position - dragOrigin) >= NavigationFlipThreshold
+        val crossed = abs(position - dragStart) >= NavigationFlipThreshold
         if (crossed != armed) {
             armed = crossed
             // A light tick says "let go now and it will flip".
@@ -318,21 +321,23 @@ private fun PagedNavigation(
                     reverseDirection = rtl,
                     onDragStarted = {
                         settling?.cancel()
-                        dragOrigin = position.roundToInt()
+                        dragStart = position
                         armed = false
                     },
                     onDragStopped = { velocity ->
-                        val moved = position - dragOrigin
+                        val moved = position - dragStart
                         // In pages per second, in the direction position moves.
                         val pageVelocity = -velocity * NavigationSwipeResistance / pageWidthPx
                         val flicked =
                             abs(velocity) >= flickPx &&
                                 abs(moved) >= NavigationFlickMinimum &&
                                 (pageVelocity > 0) == (moved > 0)
+                        // Past the threshold, go on to the next page in the drag's direction;
+                        // otherwise return to the page the bar was on or heading to.
                         val target =
                             if (abs(moved) >= NavigationFlipThreshold || flicked)
-                                dragOrigin + if (moved > 0) 1 else -1
-                            else dragOrigin
+                                if (moved > 0) ceil(position).toInt() else floor(position).toInt()
+                            else dragStart.roundToInt()
                         armed = false
                         settle(target, pageVelocity)
                     },
@@ -411,7 +416,8 @@ private fun NavigationPage(
     addEnabled: Boolean,
     interactive: Boolean,
 ) {
-    // Equal columns, so every tab on a page fits. Labels grow with the text size only as far as a
+    // Equal columns, so every tab on a page fits. With the page arrow a column is narrower
+    // (about 54dp of a 320dp bar instead of 64dp), still above the 48dp touch minimum. Labels grow with the text size only as far as a
     // column allows (a 64dp column holds a label at 1x), so they stay whole and readable.
     val count = destinations.size.coerceAtLeast(1)
     val itemWidth = width / count
