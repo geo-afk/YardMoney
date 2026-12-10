@@ -30,8 +30,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import jm.yardmoney.core.Money
 import jm.yardmoney.ui.charts.ChartMath
-import jm.yardmoney.ui.charts.ChartNote
-import jm.yardmoney.ui.charts.PeriodBars
 import jm.yardmoney.data.*
 
 @Composable
@@ -44,58 +42,78 @@ internal fun ActivityPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val start = LocalDate.parse(requireNotNull(data.ledger.profile).periodStart)
     var kind by rememberSaveable { mutableStateOf("EXPENSE") }
-    var range by rememberSaveable { mutableStateOf("PERIOD") }
+    var savedRange by rememberSaveable { mutableStateOf("PERIOD") }
+    // A range saved by an older version (such as "SIX_MONTHS") falls back to the pay period.
+    val range = savedRange.takeIf { it in activityRanges } ?: "PERIOD"
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var customFrom by rememberSaveable { mutableStateOf("") }
+    var customTo by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
-    var selectedDate by rememberSaveable(kind, range) { mutableStateOf("ALL") }
-    var shown by rememberSaveable(kind, range, query, selectedDate) { mutableIntStateOf(3) }
-    var datesOpen by rememberSaveable { mutableStateOf(false) }
+    var selectedDate by
+        rememberSaveable(kind, range, offset, customFrom, customTo) { mutableStateOf("ALL") }
+    var shown by rememberSaveable(kind, range, offset, query, selectedDate) { mutableIntStateOf(3) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var pickingDates by rememberSaveable { mutableStateOf(false) }
     var receiptsOpen by rememberSaveable { mutableStateOf(false) }
-    val typed =
-        remember(data.ledger.transactions, kind, range, start, today) {
-            activityRecords(data.ledger.transactions, kind, range, start, today)
+    val earliest =
+        remember(data.ledger.transactions, kind) {
+            data.ledger.transactions.filter { it.kind == kind }.minOfOrNull { it.date }
+                ?.let(LocalDate::parse)
         }
+    val window =
+        remember(range, offset, start, today, earliest, customFrom, customTo) {
+            activityWindow(
+                range,
+                offset,
+                start,
+                today,
+                earliest,
+                customFrom.takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+                customTo.takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+            )
+        }
+    fun matches(tx: MoneyTransaction) =
+        (tx.description + " " + tx.category + " " + tx.date).contains(query.trim(), true)
     val records =
-        remember(typed, query) {
-            typed.filter {
-                (it.description + " " + it.category + " " + it.date).contains(query.trim(), true)
-            }
-        }
-    val firstDate =
-        when (range) {
-            "PERIOD" -> start
-            "SIX_MONTHS" -> today.withDayOfMonth(1).minusMonths(5)
-            else -> typed.minOfOrNull { LocalDate.parse(it.date) } ?: today
+        remember(data.ledger.transactions, kind, window, query) {
+            activityRecords(data.ledger.transactions, kind, window.from, window.seen)
+                .filter(::matches)
         }
     val bins =
-        remember(records, firstDate, today) {
+        remember(records, window) {
             ChartMath.periodBins(
-                firstDate,
-                today,
+                window.from,
+                window.to,
                 records.map { LocalDate.parse(it.date) to it.amountMinor },
             )
         }
-    // The same span just before this one, binned the same way, gives the "typical" line and
-    // the comparison sentence. "All recorded dates" has nothing before it, so neither shows.
-    val previous =
-        remember(data.ledger.transactions, kind, range, firstDate, today, query) {
-            if (range == "ALL") null
+    // The span just before this one gives the "typical" dashed line (binned the same way) and the
+    // comparison sentence (the same days, so a half-finished week is not set against a whole one).
+    // "All" has nothing before it, so neither shows; nor do they before any history exists.
+    val (typical, previousTotal) =
+        remember<Pair<Long?, Long?>>(data.ledger.transactions, kind, window, query) {
+            val prior = window.previous ?: return@remember null to null
+            val wholeFrom = prior.first
+            val wholeTo = window.from.minusDays(1)
+            val rows =
+                activityRecords(data.ledger.transactions, kind, wholeFrom, wholeTo)
+                    .filter(::matches)
+            if (rows.isEmpty()) null to null
             else {
-                val days = java.time.temporal.ChronoUnit.DAYS.between(firstDate, today) + 1
-                val from = firstDate.minusDays(days)
-                val to = firstDate.minusDays(1)
-                val rows =
-                    data.ledger.transactions.filter {
-                        it.kind == kind &&
-                            it.date >= from.toString() &&
-                            it.date <= to.toString() &&
-                            (it.description + " " + it.category + " " + it.date)
-                                .contains(query.trim(), true)
+                val wholeBins =
+                    ChartMath.periodBins(
+                        wholeFrom,
+                        wholeTo,
+                        rows.map { LocalDate.parse(it.date) to it.amountMinor },
+                    )
+                val same =
+                    rows.filter {
+                        it.date >= prior.first.toString() && it.date <= prior.second.toString()
                     }
-                if (rows.isEmpty()) null
-                else ChartMath.periodBins(from, to, rows.map { LocalDate.parse(it.date) to it.amountMinor })
+                ChartMath.average(wholeBins.map { it.amount }) to
+                    Money.sum(same.map { it.amountMinor })
             }
         }
-    val typical = previous?.let { ChartMath.average(it.map { bin -> bin.amount }) }
     val selectedIndex = bins.indexOfFirst { it.start.toString() == selectedDate }.takeIf { it >= 0 }
     val selected = selectedIndex?.let { bins[it] }
     val visible =
@@ -105,72 +123,72 @@ internal fun ActivityPage(
                 it.date >= selected.start.toString() && it.date <= selected.end.toString()
             }
     val label = recordKinds.getValue(kind)
+    val model =
+        ActivityChartModel(
+            label,
+            range,
+            offset,
+            window,
+            records,
+            bins,
+            typical,
+            previousTotal,
+            canGoBack = earliest != null && earliest < window.from,
+        )
+    val select: (Int?) -> Unit = { index ->
+        selectedDate = index?.let { bins[it].start.toString() } ?: "ALL"
+    }
+    val chooseRange: (String) -> Unit = { id ->
+        keyboard?.hide()
+        if (id == "CUSTOM") pickingDates = true
+        else {
+            savedRange = id
+            offset = 0
+        }
+        Unit
+    }
+    val step: (Int) -> Unit = { by -> offset = (offset + by).coerceAtLeast(0) }
+    if (pickingDates)
+        ActivityDatesDialog(
+            customFrom.takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+            customTo.takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+            today,
+            earliest,
+            done = { from, to ->
+                customFrom = from.toString()
+                customTo = to.toString()
+                savedRange = "CUSTOM"
+                offset = 0
+                pickingDates = false
+            },
+            dismiss = { pickingDates = false },
+        )
+    if (expanded)
+        ActivityChartDialog(
+            model,
+            selectedIndex,
+            select,
+            chooseRange,
+            step,
+            { pickingDates = true },
+            { expanded = false },
+        )
     Page {
         ActivityTypeTabs(kind) {
             keyboard?.hide()
             kind = it
         }
         HomePanel {
-            Box {
-                TextButton(onClick = { datesOpen = true }, contentPadding = PaddingValues(0.dp)) {
-                    Text(
-                        "$label · ${activityRanges.getValue(range)}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Icon(
-                        Icons.Default.ExpandMore,
-                        "Change date range",
-                        Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(datesOpen, { datesOpen = false }) {
-                    activityRanges.forEach { (id, title) ->
-                        DropdownMenuItem(
-                            text = { Text(title) },
-                            onClick = {
-                                range = id
-                                datesOpen = false
-                            },
-                        )
-                    }
-                }
-            }
-            Text(
-                Money.format(Money.sum(records.map { it.amountMinor })),
-                fontSize = 44.sp,
-                lineHeight = 50.sp,
-                fontWeight = FontWeight.ExtraBold,
+            ActivityChartBody(
+                model,
+                selectedIndex,
+                select,
+                chooseRange,
+                step,
+                { pickingDates = true },
+                chartHeight = 220.dp,
+                expand = { expanded = true },
             )
-            Text(
-                "${records.size} records · ${designDate(firstDate)} to ${designDate(today, year = true)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            ChartMath.comparison(
-                    Money.sum(records.map { it.amountMinor }),
-                    previous?.let { Money.sum(it.map { bin -> bin.amount }) },
-                    "the ${java.time.temporal.ChronoUnit.DAYS.between(firstDate, today) + 1} days before",
-                )
-                ?.let { ChartNote(it) }
-            if (records.isEmpty())
-                Text(
-                    "No ${label.lowercase()} in this date range.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            else
-                PeriodBars(
-                    bins,
-                    MaterialTheme.colorScheme.primary,
-                    typicalMinor = typical,
-                    selected = selectedIndex,
-                    select = { index ->
-                        selectedDate = index?.let { bins[it].start.toString() } ?: "ALL"
-                    },
-                    noun = label.lowercase(),
-                )
-            if (records.isNotEmpty() && selected == null)
-                ChartNote("Tap a bar to see only those dates.")
         }
         OutlinedTextField(
             query,

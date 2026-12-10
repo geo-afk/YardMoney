@@ -88,17 +88,16 @@ internal object ChartMath {
         entries: List<Pair<LocalDate, Long>>,
     ): List<PeriodBin> {
         if (end.isBefore(start)) return emptyList()
-        val days = ChronoUnit.DAYS.between(start, end) + 1
-        val months = ChronoUnit.MONTHS.between(start.withDayOfMonth(1), end.withDayOfMonth(1)) + 1
+        val unit = binUnit(start, end)
         val bounds = mutableListOf<Pair<LocalDate, LocalDate>>()
         var from = start
         while (!from.isAfter(end)) {
             val natural =
-                when {
-                    days <= 31 -> from
-                    days <= 26 * 7 -> from.plusDays(6)
-                    months <= 36 -> from.withDayOfMonth(from.lengthOfMonth())
-                    else -> from.withDayOfYear(from.lengthOfYear())
+                when (unit) {
+                    BinUnit.DAY -> from
+                    BinUnit.WEEK -> from.plusDays(6)
+                    BinUnit.MONTH -> from.withDayOfMonth(from.lengthOfMonth())
+                    BinUnit.YEAR -> from.withDayOfYear(from.lengthOfYear())
                 }
             val to = minOf(natural, end)
             bounds += from to to
@@ -116,6 +115,39 @@ internal object ChartMath {
             counts[i]++
         }
         return bounds.mapIndexed { i, (s, e) -> PeriodBin(s, e, sums[i], counts[i]) }
+    }
+
+    /** How [periodBins] groups the days from [start] to [end]. */
+    fun binUnit(start: LocalDate, end: LocalDate): BinUnit {
+        val days = ChronoUnit.DAYS.between(start, end) + 1
+        val months = ChronoUnit.MONTHS.between(start.withDayOfMonth(1), end.withDayOfMonth(1)) + 1
+        return when {
+            days <= 31 -> BinUnit.DAY
+            days <= 26 * 7 -> BinUnit.WEEK
+            months <= 36 -> BinUnit.MONTH
+            else -> BinUnit.YEAR
+        }
+    }
+
+    /**
+     * Short axis amount: "J$0", "J$750", "J$1.5k", "J$12k", "J$1.2M". Whole dollars only, since
+     * an axis label marks a gridline rather than a record.
+     */
+    fun compact(minor: Long): String {
+        val sign = if (minor < 0) "−" else ""
+        val dollars = Math.abs(minor / 100)
+        fun one(value: Long, unit: Long, suffix: String): String {
+            val tenths = Math.round(value * 10.0 / unit)
+            return if (tenths % 10 == 0L || tenths >= 100) "${Math.round(value.toDouble() / unit)}$suffix"
+            else "${tenths / 10}.${tenths % 10}$suffix"
+        }
+        val text =
+            when {
+                dollars >= 1_000_000 -> one(dollars, 1_000_000, "M")
+                dollars >= 1_000 -> one(dollars, 1_000, "k")
+                else -> dollars.toString()
+            }
+        return sign + "J\$" + text
     }
 
     /** Mean of [values], or null when there are none: a reference line needs real history. */
@@ -151,3 +183,5 @@ internal data class PeriodBin(
     val amount: Long,
     val count: Int,
 )
+
+internal enum class BinUnit { DAY, WEEK, MONTH, YEAR }

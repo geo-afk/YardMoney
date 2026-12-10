@@ -163,7 +163,7 @@ class PlanRedesignUiTest {
         compose.onNodeWithText("Edit split · 50 / 30 / 20").performScrollTo().performClick()
         assertEquals("split", route)
         shot("overview-budget")
-        compose.onNodeWithText("Projected savings").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Savings").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("See how").performScrollTo().performClick()
         assertEquals("safeExplanation", route)
         shot("overview-bottom")

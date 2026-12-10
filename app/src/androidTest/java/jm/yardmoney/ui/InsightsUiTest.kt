@@ -56,9 +56,11 @@ class InsightsUiTest {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val dir =
             File(
-                    InstrumentationRegistry.getInstrumentation()
-                        .targetContext
-                        .getExternalFilesDir(null),
+                    InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+                        ?: InstrumentationRegistry.getInstrumentation()
+                            .targetContext
+                            .getExternalFilesDir(null)!!
+                            .absolutePath,
                     "home-review",
                 )
                 .apply { mkdirs() }
