@@ -103,6 +103,9 @@ class ActivityExplorerTest {
         assertEquals(LocalDate.of(2026, 8, 1), august.from)
         assertEquals(LocalDate.of(2026, 8, 31), august.to)
         assertEquals("August 2026", august.title)
+        assertEquals(LocalDate.of(2026, 7, 1) to LocalDate.of(2026, 7, 31), august.previous)
+        val march = activityWindow("MONTH", 7, today, today, null, null, null)
+        assertEquals(LocalDate.of(2026, 2, 1) to LocalDate.of(2026, 2, 28), march.previous)
 
         val year = activityWindow("YEAR", 0, today, today, null, null, null)
         assertEquals(LocalDate.of(2026, 1, 1), year.from)

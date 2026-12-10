@@ -70,7 +70,9 @@ internal fun activityWindow(
             to,
             seen,
             title,
-            back(from) to back(seen),
+            // A finished month is compared with the whole month before, even when that one is
+            // shorter or longer; an unfinished one with the same dates last time.
+            back(from) to if (whole) from.minusDays(1) else back(seen),
             if (whole) "the $unit before" else "the same days last $unit",
             steps = true,
         )
