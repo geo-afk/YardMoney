@@ -120,7 +120,10 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
     }
 
     MoneyCard {
-        SectionHeading("Last six months")
+        SectionHeading(
+            "Last six months",
+            action = { ChartStyleMenu("months", "the last six months") },
+        )
         var selected by rememberSaveable(data) { mutableStateOf<Int?>(null) }
         // The five finished months set the "typical" line; this month is still running.
         val finished = period.months.dropLast(1).filter { it.count > 0 }
@@ -132,7 +135,8 @@ internal fun FinancialCharts(data: FinanceSnapshot, today: LocalDate) {
                 "${Money.format(thisMonth.amount)} so far this month; a typical month is " +
                     "${Money.format(typical)}."
         )
-        PeriodBars(
+        PeriodChart(
+            rememberChartStyle("months"),
             period.months,
             accent,
             typicalMinor = typical,

@@ -100,6 +100,7 @@ internal fun ActivityChartBody(
                 }
             if (model.range == "CUSTOM")
                 IconButton(onClick = editDates) { Icon(Icons.Default.DateRange, "Change dates") }
+            ChartStyleMenu("activity", "this chart")
             if (expand != null)
                 IconButton(onClick = expand) { Icon(Icons.Default.OpenInFull, "Expand chart") }
         }
@@ -126,7 +127,8 @@ internal fun ActivityChartBody(
                 style = MaterialTheme.typography.bodyMedium,
             )
         else
-            PeriodBars(
+            PeriodChart(
+                rememberChartStyle("activity"),
                 model.bins,
                 MaterialTheme.colorScheme.primary,
                 typicalMinor = model.typicalMinor,
