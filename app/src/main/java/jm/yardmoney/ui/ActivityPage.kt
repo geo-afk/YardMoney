@@ -259,7 +259,7 @@ internal fun ActivityPage(
                     val accounts = accountMap[tx.id].orEmpty().joinToString { it.account.name }
                     HomeRecord(
                         tx.description.ifBlank { tx.category },
-                        listOf(tx.category, accounts, designDate(LocalDate.parse(tx.date)))
+                        listOf(tx.category, accounts)
                             .filter { it.isNotBlank() }
                             .joinToString(" · "),
                         (when (kind) {
@@ -275,6 +275,8 @@ internal fun ActivityPage(
                             tx.category.contains("utilit", true) -> HomePurple
                             else -> HomeBlue
                         },
+                        // The date on its own line, rather than third in a run of separators.
+                        secondary = designDate(LocalDate.parse(tx.date), year = true),
                         click = { open("editTx:${tx.id}") },
                     )
                 }

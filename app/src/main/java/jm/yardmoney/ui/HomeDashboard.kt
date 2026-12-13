@@ -638,6 +638,8 @@ internal fun HomeRecord(
     color: Color,
     modifier: Modifier = Modifier,
     amountColor: Color = MaterialTheme.colorScheme.onSurface,
+    /** A second, quieter line, for a row that would otherwise cram everything onto one. */
+    secondary: String? = null,
     click: () -> Unit,
 ) {
     val largeText = LocalDensity.current.fontScale > 1.4f
@@ -652,8 +654,9 @@ internal fun HomeRecord(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = click),
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = click)
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -665,13 +668,24 @@ internal fun HomeRecord(
                 Icon(icon, null, tint = color)
             }
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (secondary != null)
+                Text(
+                    secondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             if (largeText) Text(amount, color = readableAmount, fontWeight = FontWeight.Bold)
         }
         if (!largeText)

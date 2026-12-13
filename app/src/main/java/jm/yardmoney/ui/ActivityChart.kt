@@ -2,27 +2,31 @@ package jm.yardmoney.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -38,7 +42,6 @@ import jm.yardmoney.data.MoneyTransaction
 import jm.yardmoney.ui.charts.BinUnit
 import jm.yardmoney.ui.charts.ChartMath
 import jm.yardmoney.ui.charts.ChartNote
-import jm.yardmoney.ui.charts.PeriodBars
 import jm.yardmoney.ui.charts.PeriodBin
 import jm.yardmoney.ui.charts.RankedBars
 
@@ -58,6 +61,75 @@ internal class ActivityChartModel(
     val monthly = bins.size > 1 && ChartMath.binUnit(window.from, window.to) == BinUnit.MONTH
 }
 
+/** The date ranges to choose from, and the arrows that step through weeks, months or years. */
+@Composable
+private fun ActivityRangeControls(
+    model: ActivityChartModel,
+    chooseRange: (String) -> Unit,
+    step: (Int) -> Unit,
+    editDates: () -> Unit,
+    expand: (() -> Unit)? = null,
+    styleMenu: Boolean = true,
+) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).testTag("Activity range filters"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        activityRanges.forEach { (id, title) ->
+            DesignChip(title, model.range == id, { chooseRange(id) })
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (model.window.steps)
+            IconButton(onClick = { step(1) }, enabled = model.canGoBack) {
+                Icon(Icons.Default.ChevronLeft, "Earlier ${stepNoun(model.range)}")
+            }
+        Text(
+            model.window.title,
+            Modifier.weight(1f),
+            fontWeight = FontWeight.SemiBold,
+            textAlign = if (model.window.steps) TextAlign.Center else TextAlign.Start,
+        )
+        if (model.window.steps)
+            IconButton(onClick = { step(-1) }, enabled = model.offset > 0) {
+                Icon(Icons.Default.ChevronRight, "Later ${stepNoun(model.range)}")
+            }
+        if (model.range == "CUSTOM")
+            IconButton(onClick = editDates) { Icon(Icons.Default.DateRange, "Change dates") }
+        if (styleMenu) ChartStyleMenu("activity", "this chart")
+        if (expand != null)
+            IconButton(onClick = expand) { Icon(Icons.Default.OpenInFull, "Expand chart") }
+    }
+}
+
+/** The one figure the whole view is about, with what it covers and how it compares. */
+@Composable
+private fun ActivityHeadline(model: ActivityChartModel, large: Boolean = false) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (large) 8.dp else 4.dp)) {
+        Text(
+            model.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            Money.format(model.totalMinor),
+            fontSize = if (large) 52.sp else 44.sp,
+            lineHeight = if (large) 60.sp else 50.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            "${model.records.size} records · " +
+                "${designDate(model.window.from)} to ${designDate(model.window.to, year = true)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        model.window.compareLabel
+            ?.let { ChartMath.comparison(model.totalMinor, model.previousMinor, it) }
+            ?.let { ChartNote(it) }
+    }
+}
+
 /**
  * The chart card's content: the period chips, arrows to step through weeks, months or years, the
  * total, and the bars with amounts and dates on their axes.
@@ -73,54 +145,9 @@ internal fun ActivityChartBody(
     chartHeight: Dp,
     expand: (() -> Unit)? = null,
 ) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).testTag("Activity range filters"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            activityRanges.forEach { (id, title) ->
-                DesignChip(title, model.range == id, { chooseRange(id) })
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (model.window.steps)
-                IconButton(onClick = { step(1) }, enabled = model.canGoBack) {
-                    Icon(Icons.Default.ChevronLeft, "Earlier ${stepNoun(model.range)}")
-                }
-            Text(
-                model.window.title,
-                Modifier.weight(1f),
-                fontWeight = FontWeight.SemiBold,
-                textAlign = if (model.window.steps) TextAlign.Center else TextAlign.Start,
-            )
-            if (model.window.steps)
-                IconButton(onClick = { step(-1) }, enabled = model.offset > 0) {
-                    Icon(Icons.Default.ChevronRight, "Later ${stepNoun(model.range)}")
-                }
-            if (model.range == "CUSTOM")
-                IconButton(onClick = editDates) { Icon(Icons.Default.DateRange, "Change dates") }
-            ChartStyleMenu("activity", "this chart")
-            if (expand != null)
-                IconButton(onClick = expand) { Icon(Icons.Default.OpenInFull, "Expand chart") }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                Money.format(model.totalMinor),
-                fontSize = 44.sp,
-                lineHeight = 50.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Text(
-                "${model.records.size} records · " +
-                    "${designDate(model.window.from)} to ${designDate(model.window.to, year = true)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = muted,
-            )
-            model.window.compareLabel
-                ?.let { ChartMath.comparison(model.totalMinor, model.previousMinor, it) }
-                ?.let { ChartNote(it) }
-        }
+        ActivityRangeControls(model, chooseRange, step, editDates, expand)
+        ActivityHeadline(model)
         if (model.records.isEmpty())
             Text(
                 "No ${model.label.lowercase()} in this date range.",
@@ -150,8 +177,10 @@ private fun stepNoun(range: String) =
     }
 
 /**
- * The same chart, full screen: a much taller plot, and the categories behind the chosen bar (or
- * the whole range when none is chosen).
+ * The same chart, full screen. One figure leads, and everything else is grouped behind it rather
+ * than stacked flat: the dates this covers, the chart itself, where the money went, and — folded
+ * away until it is wanted — each bar's exact amount. Each group is a card, so the eye can find the
+ * one it needs instead of reading everything.
  */
 @Composable
 internal fun ActivityChartDialog(
@@ -163,45 +192,132 @@ internal fun ActivityChartDialog(
     editDates: () -> Unit,
     close: () -> Unit,
 ) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(Modifier.fillMaxSize().testTag("Expanded activity chart")) {
-            val tall = (LocalConfiguration.current.screenHeightDp * .45f).dp.coerceAtLeast(240.dp)
-            Column(
-                Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            val tall = (LocalConfiguration.current.screenHeightDp * .42f).dp.coerceAtLeast(220.dp)
+            val bin = selected?.let { model.bins.getOrNull(it) }
+            val rows =
+                if (bin == null) model.records
+                else
+                    model.records.filter {
+                        it.date >= bin.start.toString() && it.date <= bin.end.toString()
+                    }
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        model.label,
-                        Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall,
+                        model.window.title,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     IconButton(onClick = close) { Icon(Icons.Default.Close, "Close chart") }
                 }
-                ActivityChartBody(model, selected, select, chooseRange, step, editDates, tall)
-                ActivityBinList(model, selected, select)
-                val bin = selected?.let { model.bins.getOrNull(it) }
-                val rows =
-                    if (bin == null) model.records
-                    else
-                        model.records.filter {
-                            it.date >= bin.start.toString() && it.date <= bin.end.toString()
+                Column(
+                    Modifier.weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(YardSpace.lg),
+                ) {
+                    // One figure, on its own, so it is the first thing read.
+                    MoneyCard { ActivityHeadline(model, large = true) }
+                    MoneyCard {
+                        SectionHeading(
+                            "Dates",
+                            subtitle = "What this figure covers.",
+                            action = { ChartStyleMenu("activity", "this chart") },
+                        )
+                        ActivityRangeControls(
+                            model,
+                            chooseRange,
+                            step,
+                            editDates,
+                            styleMenu = false,
+                        )
+                    }
+                    MoneyCard {
+                        if (model.records.isEmpty())
+                            Text(
+                                "No ${model.label.lowercase()} in this date range.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        else
+                            PeriodChart(
+                                rememberChartStyle("activity"),
+                                model.bins,
+                                MaterialTheme.colorScheme.primary,
+                                typicalMinor = model.typicalMinor,
+                                selected = selected,
+                                select = select,
+                                height = tall,
+                                noun = model.label.lowercase(),
+                                monthly = model.monthly,
+                                axes = true,
+                            )
+                    }
+                    MoneyCard {
+                        SectionHeading(
+                            "Where it went",
+                            subtitle =
+                                if (bin == null) "Across the whole range."
+                                else if (model.monthly) bin.start.format(monthName)
+                                else if (bin.start == bin.end) designDate(bin.start)
+                                else "${designDate(bin.start)} to ${designDate(bin.end)}",
+                        )
+                        RankedBars(
+                            rows
+                                .groupBy { it.category.ifBlank { "Uncategorised" } }
+                                .map { (name, list) ->
+                                    name to Money.sum(list.map { it.amountMinor })
+                                },
+                            MaterialTheme.colorScheme.primary,
+                            empty = "Nothing recorded on these dates.",
+                        )
+                    }
+                    // Exact amounts matter sometimes, not always, so they are folded away.
+                    if (model.bins.any { it.amount > 0 }) {
+                        var amountsOpen by rememberSaveable { mutableStateOf(false) }
+                        MoneyCard {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .selectable(amountsOpen, role = Role.Button) {
+                                        amountsOpen = !amountsOpen
+                                    }
+                                    .semantics {
+                                        stateDescription =
+                                            if (amountsOpen) "Expanded" else "Collapsed"
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Each date's amount",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        "Read and compare the exact figures.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    if (amountsOpen) Icons.Default.ExpandLess
+                                    else Icons.Default.ExpandMore,
+                                    null,
+                                )
+                            }
+                            if (amountsOpen) ActivityBinList(model, selected, select)
                         }
-                Text(
-                    if (bin == null) "By category"
-                    else if (model.monthly) "By category · ${bin.start.format(monthName)}"
-                    else if (bin.start == bin.end) "By category · ${designDate(bin.start)}"
-                    else "By category · ${designDate(bin.start)} to ${designDate(bin.end)}",
-                    Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                RankedBars(
-                    rows.groupBy { it.category.ifBlank { "Uncategorised" } }
-                        .map { (name, list) -> name to Money.sum(list.map { it.amountMinor }) },
-                    MaterialTheme.colorScheme.primary,
-                    empty = "Nothing recorded on these dates.",
-                )
+                    }
+                }
             }
         }
     }

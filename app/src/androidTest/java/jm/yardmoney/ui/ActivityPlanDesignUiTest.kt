@@ -147,8 +147,12 @@ class ActivityPlanDesignUiTest {
             .assert(hasContentDescription("October 2026", substring = true))
         compose.onNodeWithContentDescription("Expand chart").performClick()
         compose.onNodeWithTag("Expanded activity chart").assertIsDisplayed()
+        // The full-screen view groups what it shows, with the breakdown out and the exact
+        // per-date amounts folded away until they are wanted.
+        compose.onNodeWithText("Where it went").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("Activity bar amounts").assertDoesNotExist()
+        compose.onNodeWithText("Each date's amount").performScrollTo().performClick()
         compose.onNodeWithTag("Activity bar amounts").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("By category").performScrollTo().assertIsDisplayed()
         shot("activity-expanded", tag = "Expanded activity chart")
         compose.onNodeWithContentDescription("Close chart").performClick()
         compose.onNodeWithTag("Expanded activity chart").assertDoesNotExist()
