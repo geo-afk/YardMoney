@@ -35,13 +35,23 @@ import androidx.room.RoomDatabase
             InsurancePolicy::class,
             GoalItem::class,
         ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class YardDatabase : RoomDatabase() {
     abstract fun finance(): FinanceDao
 
     companion object {
+        /**
+         * A recurring payment may now finish. A pardna runs for one round per hand and then ends,
+         * so its series needs a last date; existing payments have none and run on as before.
+         */
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE bill_templates ADD COLUMN endDate TEXT")
+            }
+        }
+
         /**
          * Account types that carry behaviour: their terms hang off the account and cascade with
          * it. Existing accounts, goals and recurring payments keep every record they had; the new

@@ -317,7 +317,7 @@ private fun PardnaDetail(
             ChartNote(
                 "Next throw ${readableDate(it.toString())}, " +
                     Schedules.describe(plan.frequency, plan.customDays) +
-                    "."
+                    ". Every throw is a recurring payment, so it shows in Plan and on Home too."
             )
         }
         ChartNote(
@@ -330,6 +330,23 @@ private fun PardnaDetail(
                 "${Money.format(PardnaMath.totalThrownMinor(plan))} thrown, the same drawn. It puts " +
                 "money aside on a schedule rather than adding to it."
         )
+        // The oldest round still unpaid is the one to throw for now, even if it is overdue.
+        val dueThrow =
+            data.ledger.commitments
+                .filter {
+                    it.commitment.occurrenceKey.startsWith(
+                        "${FinanceRepository.pardnaTemplateId(id)}@"
+                    ) && it.remainingMinor > 0
+                }
+                .minByOrNull { it.commitment.dueDate ?: "9999" }
+        dueThrow?.let { row ->
+            DetailAction(
+                "Record the throw due ${readableDate(row.commitment.dueDate ?: today.toString())}"
+            ) {
+                open("pay:${row.commitment.id}")
+            }
+        }
+        if (progress.drawsDue > 0) DetailAction("Record a hand you drew") { open("pardnaDraw:$id") }
         DetailAction("Edit pardna plan") { open("pardnaPlan:$id") }
         if (pardna.notes.isNotBlank()) ChartNote(pardna.notes)
     }

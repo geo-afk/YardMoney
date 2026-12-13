@@ -80,6 +80,8 @@ interface FinanceDao {
     @Query("UPDATE bill_templates SET liabilityAccountId=NULL WHERE liabilityAccountId=:id")
     suspend fun unassignTemplateLiability(id: String)
 
+    @Query("DELETE FROM bill_templates WHERE id=:id") suspend fun deleteTemplate(id: String)
+
     @Query("SELECT * FROM import_batches ORDER BY createdAt DESC") suspend fun readImportBatches(): List<ImportBatch>
     @Query("SELECT * FROM import_mappings") suspend fun readImportMappings(): List<ImportMapping>
     @Query("SELECT * FROM import_batches WHERE id=:id") suspend fun importBatch(id: String): ImportBatch?

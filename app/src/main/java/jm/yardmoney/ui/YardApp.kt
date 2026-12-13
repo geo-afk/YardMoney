@@ -295,6 +295,33 @@ private fun MainPages(
                                 txKind = if (commitment.kind == "SAVINGS") "TRANSFER" else "EXPENSE"
                                 form = "transaction"
                             }
+                            // Taking a hand: money leaves the pardna for an account you spend from.
+                            route.startsWith("pardnaDraw:") -> {
+                                val accountId = route.substringAfter(':')
+                                val plan =
+                                    latestData.accountTypes
+                                        .pardna(accountId)
+                                        ?.plan()
+                                        ?.takeIf { runCatching { PardnaMath.validate(it) }.isSuccess }
+                                if (plan == null) {
+                                    form = "missingRecord"
+                                    return
+                                }
+                                payCommitId = null
+                                cashOut = false
+                                txKind = "TRANSFER"
+                                quickDraftValues =
+                                    QuickAddDraft(
+                                            Money.input(PardnaMath.drawMinor(plan)),
+                                            "Pardna hand",
+                                            "Pardna",
+                                            "SAVINGS",
+                                            accountId,
+                                            today.toString(),
+                                        )
+                                        .savedValues()
+                                form = "transaction"
+                            }
                             route.startsWith("saveToSavings:") -> {
                                 payCommitId = null
                                 cashOut = false

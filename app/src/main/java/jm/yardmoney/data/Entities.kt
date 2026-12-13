@@ -170,6 +170,11 @@ data class BillTemplate(
     @ColumnInfo(defaultValue = "0") val variableAmount: Boolean = false,
     /** The loan or card this payment pays down, so a payment can move principal too. */
     val liabilityAccountId: String? = null,
+    /**
+     * The last date this series runs, for a plan that finishes: a pardna's rounds, a loan's term,
+     * a policy's cover. Null runs on indefinitely, as an ordinary bill does.
+     */
+    val endDate: String? = null,
 )
 
 @Entity(tableName = "goals")

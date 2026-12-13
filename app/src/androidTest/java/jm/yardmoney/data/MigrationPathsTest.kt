@@ -40,6 +40,9 @@ class MigrationPathsTest {
                 5 to 8,
                 6 to 8,
                 7 to 8,
+                1 to 9,
+                6 to 9,
+                8 to 9,
             )) {
             val name = "quality-migration-$from-$to-${System.nanoTime()}"
             try {
@@ -80,6 +83,7 @@ class MigrationPathsTest {
                             5 to YardDatabase.MIGRATION_5_6,
                             6 to YardDatabase.MIGRATION_6_7,
                             7 to YardDatabase.MIGRATION_7_8,
+                            8 to YardDatabase.MIGRATION_8_9,
                         )
                         .filter { it.first in from until to }
                         .map { it.second }
@@ -120,6 +124,13 @@ class MigrationPathsTest {
                             assertTrue(c.moveToFirst())
                             assertTrue(c.isNull(0))
                         }
+                    if (to >= 9)
+                        // A payment from before a series could finish keeps running, with no end.
+                        db.query("SELECT COUNT(*) FROM bill_templates WHERE endDate IS NOT NULL")
+                            .use { c ->
+                                assertTrue(c.moveToFirst())
+                                assertEquals(0, c.getInt(0))
+                            }
                     if (to >= 8) {
                         // An account from before account types had behaviour keeps its balance and
                         // simply has no target set.

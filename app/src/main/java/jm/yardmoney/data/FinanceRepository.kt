@@ -551,9 +551,12 @@ class FinanceRepository(private val db: YardDatabase) {
             // One lookup per series instead of one query per occurrence: a weekly bill started
             // years ago would otherwise cost hundreds of queries on every launch.
             val existing = dao.occurrenceKeys("${template.id}@%").toHashSet()
+            val end = template.endDate?.let(LocalDate::parse)
             var date = LocalDate.parse(template.firstDate)
             var count = 0
-            while (date <= horizon || count == 0) {
+            // A series that finishes stops on its last date; one without an end date keeps the
+            // long-standing behaviour of always having at least one occurrence ahead.
+            while ((date <= horizon || (count == 0 && end == null)) && (end == null || date <= end)) {
                 require(count++ < 3000)
                 val occurrence = "${template.id}@$date"
                 if (existing.add(occurrence))
@@ -813,6 +816,43 @@ class FinanceRepository(private val db: YardDatabase) {
                 notes.trim(),
             )
         )
+        materializePardnaThrows(accountId, plan)
+    }
+
+    /**
+     * A pardna's throws, as the recurring payment they are. Plan, Home, the due badges and the
+     * bill reminder then cover a pardna with no scheduling of their own: each round becomes a
+     * reservation of the throw, settled by the transfer into the pardna account.
+     */
+    private suspend fun materializePardnaThrows(accountId: String, plan: PardnaPlan) {
+        val account = requireNotNull(dao.account(accountId))
+        val id = pardnaTemplateId(accountId)
+        val rounds = PardnaMath.roundDates(plan)
+        val template =
+            BillTemplate(
+                id = id,
+                name = account.name,
+                kind = "SAVINGS",
+                amountMinor = PardnaMath.throwMinor(plan),
+                firstDate = plan.startDate.toString(),
+                frequency = plan.frequency,
+                anchorDay = plan.startDate.dayOfMonth,
+                active = true,
+                bucket = "SAVINGS",
+                category = "Pardna",
+                groupName = "Pardna",
+                notes =
+                    "One throw for each of ${plan.handsHeld} " +
+                        (if (plan.handsHeld == 1) "hand" else "hands") +
+                        " in a ${plan.hands}-hand pardna.",
+                customDays = plan.customDays,
+                deleted = false,
+                endDate = rounds.last().toString(),
+            )
+        // Unpaid rounds are rebuilt from the new plan; rounds already thrown keep their payments.
+        dao.cancelUnpaidSeries("$id@%")
+        if (dao.template(id) == null) dao.insert(template) else dao.update(template)
+        materializeBills()
     }
 
     /** One investment or bond inside an investment account. A blank [holdingId] adds a new one. */
@@ -1306,6 +1346,12 @@ class FinanceRepository(private val db: YardDatabase) {
         dao.unassignTemplateLiability(id)
         dao.unassignGoals(id)
         dao.deleteAccountLimits(id)
+        // A pardna's throws belong to the pardna, so they go with it. The account has no records,
+        // or it could not be deleted, so no throw has been paid.
+        pardnaTemplateId(id).let { series ->
+            dao.cancelUnpaidSeries("$series@%")
+            dao.deleteTemplate(series)
+        }
         // Terms, holdings and policies cascade with the account; goals and plans only lose the link.
         dao.deleteAccount(id)
     }
@@ -1404,6 +1450,19 @@ class FinanceRepository(private val db: YardDatabase) {
         val LIABILITY_KINDS = setOf("CREDIT_CARD", "LOAN")
 
         val GOAL_KINDS = listOf("GENERAL", "PURCHASE")
+
+        /**
+         * The one recurring payment that carries a pardna's throws. A deterministic id keeps
+         * exactly one series per pardna, so saving a plan again replaces its unpaid rounds
+         * instead of adding a second set.
+         */
+        fun pardnaTemplateId(accountId: String) = "pardna:$accountId"
+
+        /** The pardna account a throw pays into, or null when this is not a pardna's series. */
+        fun pardnaAccountId(templateId: String) =
+            templateId.removePrefix("pardna:").takeIf {
+                it != templateId && it.isNotBlank()
+            }
 
         fun id() = UUID.randomUUID().toString()
 

@@ -66,7 +66,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         require(password.size >= 12) { "Use a backup password of at least 12 characters." }
         val root =
             app.database.withTransaction {
-                val json = JSONObject().put("version", 8)
+                val json = JSONObject().put("version", 9)
                 val images = JSONObject()
                 var used = 0L
                 tables.forEach { table ->
@@ -137,7 +137,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 clear.fill(0)
             }
         val version = root.getInt("version")
-        require(version in 1..8) { "Unsupported backup version." }
+        require(version in 1..9) { "Unsupported backup version." }
         val expectedTables = tables.filterNot {
             (version < 8 && it in tablesAddedIn8) ||
             (version < 7 && it == "recurring_groups") ||
@@ -205,6 +205,8 @@ class PortableBackup(private val app: YardMoneyApplication) {
                             row.put("grossMinor", JSONObject.NULL).put("actualNetMinor", JSONObject.NULL)
                                 .put("incomeFrequency", "MONTHLY").put("spendingPeriod", "MONTHLY")
                         }
+                        if (version < 9 && table == "bill_templates")
+                            row.put("endDate", JSONObject.NULL)
                         if (version < 8) {
                             if (table == "accounts") row.put("targetMinor", JSONObject.NULL)
                             if (table == "goals")
@@ -376,8 +378,11 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 require(profile.actualNetMinor == null || profile.actualNetMinor in 0..Money.MAX_MINOR)
                 require(profile.incomeFrequency in setOf("YEARLY", "MONTHLY", "FORTNIGHTLY", "WEEKLY", "DAILY"))
                 require(profile.spendingPeriod in setOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY"))
-                sql.query("SELECT bucket,customDays,deleted FROM bill_templates").use { c ->
-                    while(c.moveToNext()) require(c.getString(0) in setOf("NEEDS", "WANTS", "SAVINGS") && c.getInt(1) in 1..3650 && c.getInt(2) in 0..1)
+                sql.query("SELECT bucket,customDays,deleted,endDate FROM bill_templates").use { c ->
+                    while(c.moveToNext()) {
+                        require(c.getString(0) in setOf("NEEDS", "WANTS", "SAVINGS") && c.getInt(1) in 1..3650 && c.getInt(2) in 0..1)
+                        if (!c.isNull(3)) LocalDate.parse(c.getString(3))
+                    }
                 }
                 PayFrequency.valueOf(profile.frequency)
                 LocalDate.parse(profile.periodStart)

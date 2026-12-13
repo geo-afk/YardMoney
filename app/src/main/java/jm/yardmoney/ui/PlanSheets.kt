@@ -135,6 +135,10 @@ internal fun RecurringEditorContent(
                         accountId = account.ifBlank { null },
                         customDays = days.coerceAtLeast(1),
                         dueTime = dueTime,
+                        // What links this series to a plan is not edited here, so it is carried
+                        // through rather than cleared.
+                        liabilityAccountId = existing?.liabilityAccountId,
+                        endDate = existing?.endDate,
                     ),
                     match?.id?.takeIf { matchChoice == it },
                 )
@@ -143,6 +147,12 @@ internal fun RecurringEditorContent(
             keyValue = "",
             dirty = name.isNotBlank() || amount.isNotBlank(),
         ) {
+            val pardnaAccount = existing?.id?.let(FinanceRepository::pardnaAccountId)
+            if (pardnaAccount != null)
+                PlanMuted(
+                    "These throws come from a pardna plan. Change the hand or how often you throw " +
+                        "on the pardna account itself, in Accounts, and these dates follow."
+                )
             PlanTextField("Name", name) { name = it }
             PlanMoneyField("Amount in J$", amount) { amount = it }
             PlanMuted("How often")

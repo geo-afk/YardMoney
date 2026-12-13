@@ -587,4 +587,152 @@ class RepositoryTest {
         fails { repo.deleteTransaction(deposit) }
         assertEquals(6000L, repo.snapshot.first().ledger.goals.single().savedMinor)
     }
+
+    @Test
+    fun aPardnaPlanBecomesItsThrowsAndStopsWhenTheCycleEnds() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500_000,
+                frequency = "WEEKLY",
+                startDate = repo.today,
+                hands = 6,
+                handsHeld = 1,
+                drawPositions = listOf(3),
+            )
+        repo.savePardnaPlan(account, "Miss Pearl", plan)
+        val series = FinanceRepository.pardnaTemplateId(account)
+        val data = repo.snapshot.first()
+        val template = data.templates.single { it.id == series }
+        // The throws are an ordinary recurring payment, so Plan and the reminder cover them.
+        assertEquals(500_000L, template.amountMinor)
+        assertEquals("SAVINGS", template.kind)
+        assertEquals("Pardna", template.groupName)
+        // The series ends with the last round rather than running on for ever.
+        assertEquals(repo.today.plusWeeks(5).toString(), template.endDate)
+        val rounds =
+            data.ledger.commitments.filter { it.commitment.occurrenceKey.startsWith("$series@") }
+        assertEquals(6, rounds.size)
+        assertEquals(repo.today.toString(), rounds.minOf { it.commitment.dueDate!! })
+        assertEquals(repo.today.plusWeeks(5).toString(), rounds.maxOf { it.commitment.dueDate!! })
+        // Running it again adds nothing: one pardna keeps one series.
+        repo.materializeBills()
+        assertEquals(
+            6,
+            repo.snapshot
+                .first()
+                .ledger
+                .commitments
+                .count { it.commitment.occurrenceKey.startsWith("$series@") },
+        )
+    }
+
+    @Test
+    fun aThrowIsATransferIntoThePardnaThatReleasesItsRound() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500_000,
+                frequency = "WEEKLY",
+                startDate = repo.today,
+                hands = 6,
+                handsHeld = 1,
+                drawPositions = listOf(3),
+            )
+        repo.savePardnaPlan(account, "Miss Pearl", plan)
+        val series = FinanceRepository.pardnaTemplateId(account)
+        val round =
+            repo.snapshot
+                .first()
+                .ledger
+                .commitments
+                .first { it.commitment.occurrenceKey == "$series@${repo.today}" }
+                .commitment
+        repo.post(
+            TransactionInput(
+                "throw-1",
+                "TRANSFER",
+                500_000,
+                repo.today,
+                "Pardna throw",
+                "Pardna",
+                "SAVINGS",
+                cash,
+                account,
+                commitmentId = round.id,
+            )
+        )
+        val after = repo.snapshot.first()
+        assertEquals(500_000L, after.ledger.accounts.single { it.account.id == account }.balanceMinor)
+        assertEquals(
+            0L,
+            after.ledger.commitments.first { it.commitment.id == round.id }.remainingMinor,
+        )
+        // A throw is money moved, never spending, so no split is written for it.
+        assertTrue(after.splits.none { it.category == "Pardna" })
+    }
+
+    @Test
+    fun savingAPardnaPlanAgainRebuildsOnlyItsUnthrownRounds() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500_000,
+                frequency = "WEEKLY",
+                startDate = repo.today,
+                hands = 6,
+                handsHeld = 1,
+                drawPositions = listOf(3),
+            )
+        repo.savePardnaPlan(account, "Miss Pearl", plan)
+        val series = FinanceRepository.pardnaTemplateId(account)
+        val round =
+            repo.snapshot
+                .first()
+                .ledger
+                .commitments
+                .first { it.commitment.occurrenceKey == "$series@${repo.today}" }
+                .commitment
+        repo.post(
+            TransactionInput(
+                "throw-1",
+                "TRANSFER",
+                500_000,
+                repo.today,
+                "Pardna throw",
+                "Pardna",
+                "SAVINGS",
+                cash,
+                account,
+                commitmentId = round.id,
+            )
+        )
+        // A bigger hand, and one more round: the throw already made keeps its payment.
+        repo.savePardnaPlan(account, "Miss Pearl", plan.copy(handMinor = 600_000, hands = 7))
+        val after = repo.snapshot.first()
+        val rounds =
+            after.ledger.commitments.filter { it.commitment.occurrenceKey.startsWith("$series@") }
+        assertEquals(500_000L, rounds.single { it.commitment.id == round.id }.fulfilledMinor)
+        assertEquals(7, rounds.size)
+        assertEquals(600_000L, after.templates.single { it.id == series }.amountMinor)
+    }
+
+    @Test
+    fun deletingAPardnaTakesItsThrowsWithIt() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        repo.savePardnaPlan(
+            account,
+            "Miss Pearl",
+            PardnaPlan(500_000, "WEEKLY", repo.today, 6, 1, listOf(3)),
+        )
+        val series = FinanceRepository.pardnaTemplateId(account)
+        assertTrue(repo.snapshot.first().templates.any { it.id == series })
+        repo.deleteAccount(account)
+        val after = repo.snapshot.first()
+        assertTrue(after.templates.none { it.id == series })
+        assertTrue(
+            after.ledger.commitments.none { it.commitment.occurrenceKey.startsWith("$series@") }
+        )
+        assertTrue(after.accountTypes.pardnas.none { it.accountId == account })
+    }
 }

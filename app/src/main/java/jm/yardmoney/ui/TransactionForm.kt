@@ -53,20 +53,33 @@ internal fun TransactionForm(
             else null)
                 ?: initialDraft?.accountId
                 ?: (commitment?.accountId ?: initialAccountId)?.takeIf { id ->
-                    data.ledger.accounts.any { it.account.id == id }
+                    data.ledger.accounts.any { it.account.id == id } &&
+                        id != commitment?.let { paymentDestinationAccountId(data, it) }
                 }
+                ?: data.ledger.accounts
+                    .firstOrNull {
+                        it.account.included &&
+                            it.account.id !=
+                                commitment?.let { c -> paymentDestinationAccountId(data, c) }
+                    }
+                    ?.account
+                    ?.id
                 ?: data.ledger.accounts.firstOrNull()?.account?.id.orEmpty()
         )
     }
+    // A payment against a plan that names where the money goes starts there: a pardna throw pays
+    // into its pardna, a loan payment into the loan.
+    val plannedDestination = commitment?.let { paymentDestinationAccountId(data, it) }
     var destination by rememberSaveable {
         mutableStateOf(
-            (if (cashOut)
-                    data.ledger.accounts.firstOrNull {
-                        it.account.kind == "CASH" && it.account.id != account
-                    }
-                else null)
-                ?.account
-                ?.id
+            plannedDestination?.takeIf { it != account }
+                ?: (if (cashOut)
+                        data.ledger.accounts.firstOrNull {
+                            it.account.kind == "CASH" && it.account.id != account
+                        }
+                    else null)
+                    ?.account
+                    ?.id
                 ?: (if (initialDraft?.bucket == "SAVINGS" || commitment?.kind == "SAVINGS") data.ledger.accounts.firstOrNull { it.account.kind == "SAVINGS" && it.account.id != account }?.account?.id else null)
                 ?: data.ledger.accounts.firstOrNull { it.account.id != account }?.account?.id
                 ?: ""
@@ -330,7 +343,12 @@ internal fun TransactionForm(
             }
         if (commitment != null)
             Text(
-                "This payment reduces the reservation and records the account movement together.",
+                if (plannedDestination != null)
+                    "This moves the money into " +
+                        (accounts[plannedDestination] ?: "the planned account") +
+                        " and reduces the reservation, together in one record."
+                else
+                    "This payment reduces the reservation and records the account movement together.",
                 style = MaterialTheme.typography.bodySmall,
             )
     }

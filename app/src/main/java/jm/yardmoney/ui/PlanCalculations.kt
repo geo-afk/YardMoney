@@ -36,6 +36,18 @@ internal fun plannedDue(data: FinanceSnapshot): List<CommitmentBalance> =
                 row.commitment.dueDate <= requireNotNull(data.ledger.profile).nextPayday)
     }
 
+/**
+ * The account a payment against [c] moves money into: a pardna's throws pay into the pardna
+ * account, and a loan or card payment pays down the account its series names. Null when the
+ * payment simply leaves an account, as an ordinary bill does.
+ */
+internal fun paymentDestinationAccountId(data: FinanceSnapshot, c: Commitment): String? {
+    val template = templateFor(data, c) ?: return null
+    val destination =
+        FinanceRepository.pardnaAccountId(template.id) ?: template.liabilityAccountId ?: return null
+    return destination.takeIf { id -> data.ledger.accounts.any { it.account.id == id } }
+}
+
 internal fun commitmentBucket(data: FinanceSnapshot, c: Commitment): String =
     templateFor(data, c)?.bucket ?: if (c.kind == "SAVINGS") "SAVINGS" else "NEEDS"
 
