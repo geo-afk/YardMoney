@@ -29,6 +29,8 @@ data class Account(
     val kind: String,
     val openingMinor: Long,
     val included: Boolean,
+    /** What this account is meant to hold, such as the size of an emergency fund. */
+    val targetMinor: Long? = null,
 )
 
 data class AccountBalance(@Embedded val account: Account, val balanceMinor: Long)
@@ -164,6 +166,10 @@ data class BillTemplate(
     @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
     val accountId: String? = null,
     val dueTime: String? = null,
+    /** The amount changes each time, as a loan or a metered bill does. */
+    @ColumnInfo(defaultValue = "0") val variableAmount: Boolean = false,
+    /** The loan or card this payment pays down, so a payment can move principal too. */
+    val liabilityAccountId: String? = null,
 )
 
 @Entity(tableName = "goals")
@@ -172,6 +178,12 @@ data class Goal(
     val name: String,
     val targetMinor: Long,
     val initialSavedMinor: Long,
+    /** "GENERAL" for an amount, "PURCHASE" for a goal made of specific items. */
+    @ColumnInfo(defaultValue = "'GENERAL'") val kind: String = "GENERAL",
+    /** When the money is wanted by, for a required-contribution projection. */
+    val targetDate: String? = null,
+    /** The account the money is being put aside in, when one holds it. */
+    val accountId: String? = null,
 )
 
 @Entity(

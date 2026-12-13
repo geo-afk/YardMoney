@@ -37,6 +37,7 @@ class YardMoneyApplication : Application() {
                 YardDatabase.MIGRATION_4_5,
                 YardDatabase.MIGRATION_5_6,
                 YardDatabase.MIGRATION_6_7,
+                YardDatabase.MIGRATION_7_8,
             )
             .openHelperFactory(SupportOpenHelperFactory(storage.databasePassphrase()))
             .build()

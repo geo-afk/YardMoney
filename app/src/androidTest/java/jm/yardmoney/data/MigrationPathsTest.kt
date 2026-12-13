@@ -33,6 +33,13 @@ class MigrationPathsTest {
                 3 to 6,
                 4 to 6,
                 5 to 6,
+                1 to 7,
+                5 to 7,
+                6 to 7,
+                1 to 8,
+                5 to 8,
+                6 to 8,
+                7 to 8,
             )) {
             val name = "quality-migration-$from-$to-${System.nanoTime()}"
             try {
@@ -63,32 +70,20 @@ class MigrationPathsTest {
                         "INSERT INTO commitments VALUES ('bill','bill','Internet','BILL',5000,'2026-10-10',NULL$binding)"
                     )
                 }
+                // Every migration from the starting schema up to the target, in order.
                 val migrations =
-                    when (from) {
-                        1 ->
-                            arrayOf(
-                                YardDatabase.MIGRATION_1_2,
-                                YardDatabase.MIGRATION_2_3,
-                                YardDatabase.MIGRATION_3_4,
-                                YardDatabase.MIGRATION_4_5,
-                                YardDatabase.MIGRATION_5_6,
-                            )
-                        2 ->
-                            arrayOf(
-                                YardDatabase.MIGRATION_2_3,
-                                YardDatabase.MIGRATION_3_4,
-                                YardDatabase.MIGRATION_4_5,
-                                YardDatabase.MIGRATION_5_6,
-                            )
-                        3 ->
-                            arrayOf(
-                                YardDatabase.MIGRATION_3_4,
-                                YardDatabase.MIGRATION_4_5,
-                                YardDatabase.MIGRATION_5_6,
-                            )
-                        4 -> arrayOf(YardDatabase.MIGRATION_4_5, YardDatabase.MIGRATION_5_6)
-                        else -> arrayOf(YardDatabase.MIGRATION_5_6)
-                    }
+                    listOf(
+                            1 to YardDatabase.MIGRATION_1_2,
+                            2 to YardDatabase.MIGRATION_2_3,
+                            3 to YardDatabase.MIGRATION_3_4,
+                            4 to YardDatabase.MIGRATION_4_5,
+                            5 to YardDatabase.MIGRATION_5_6,
+                            6 to YardDatabase.MIGRATION_6_7,
+                            7 to YardDatabase.MIGRATION_7_8,
+                        )
+                        .filter { it.first in from until to }
+                        .map { it.second }
+                        .toTypedArray()
                 helper.runMigrationsAndValidate(name, to, true, *migrations).use { db ->
                     db.query(
                             "SELECT openingMinor + (SELECT SUM(signedMinor) FROM entries WHERE accountId='cash') FROM accounts WHERE id='cash'"
@@ -120,11 +115,35 @@ class MigrationPathsTest {
                             assertTrue(c.moveToFirst())
                             assertEquals(0, c.getInt(0))
                         }
-                    if (to == 6)
+                    if (to >= 6)
                         db.query("SELECT dueTime FROM commitments WHERE id='bill'").use { c ->
                             assertTrue(c.moveToFirst())
                             assertTrue(c.isNull(0))
                         }
+                    if (to >= 8) {
+                        // An account from before account types had behaviour keeps its balance and
+                        // simply has no target set.
+                        db.query("SELECT kind,targetMinor FROM accounts WHERE id='cash'").use { c ->
+                            assertTrue(c.moveToFirst())
+                            assertEquals("CASH", c.getString(0))
+                            assertTrue(c.isNull(1))
+                        }
+                        // The tables that carry type detail arrive empty, not missing.
+                        listOf(
+                                "account_credit",
+                                "account_loan",
+                                "pardna_plans",
+                                "holdings",
+                                "insurance_policies",
+                                "goal_items",
+                            )
+                            .forEach { table ->
+                                db.query("SELECT COUNT(*) FROM $table").use { c ->
+                                    assertTrue(c.moveToFirst())
+                                    assertEquals(0, c.getInt(0))
+                                }
+                            }
+                    }
                     db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
                 }
             } finally {

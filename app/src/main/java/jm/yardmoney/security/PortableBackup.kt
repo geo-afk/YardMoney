@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import java.time.LocalDate
 import jm.yardmoney.YardMoneyApplication
 import jm.yardmoney.core.*
+import jm.yardmoney.data.*
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +35,23 @@ class PortableBackup(private val app: YardMoneyApplication) {
             "import_batches",
             "import_records",
             "import_mappings",
+            "account_credit",
+            "account_loan",
+            "pardna_plans",
+            "holdings",
+            "insurance_policies",
+            "goal_items",
+        )
+
+    /** Tables the format gained at version 8; an older backup simply has none of them. */
+    private val tablesAddedIn8 =
+        listOf(
+            "account_credit",
+            "account_loan",
+            "pardna_plans",
+            "holdings",
+            "insurance_policies",
+            "goal_items",
         )
 
     suspend fun export(password: CharArray): ByteArray =
@@ -48,7 +66,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         require(password.size >= 12) { "Use a backup password of at least 12 characters." }
         val root =
             app.database.withTransaction {
-                val json = JSONObject().put("version", 7)
+                val json = JSONObject().put("version", 8)
                 val images = JSONObject()
                 var used = 0L
                 tables.forEach { table ->
@@ -119,8 +137,9 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 clear.fill(0)
             }
         val version = root.getInt("version")
-        require(version in 1..7) { "Unsupported backup version." }
+        require(version in 1..8) { "Unsupported backup version." }
         val expectedTables = tables.filterNot {
+            (version < 8 && it in tablesAddedIn8) ||
             (version < 7 && it == "recurring_groups") ||
             (version < 4 && it == "category_rules") ||
                 (version < 5 && it in listOf("import_batches", "import_records", "import_mappings"))
@@ -131,6 +150,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         ) {
             "Unexpected backup content."
         }
+        if (version < 8) tablesAddedIn8.forEach { root.put(it, JSONArray()) }
         if (version < 7) root.put("recurring_groups", JSONArray())
         if (version < 4) root.put("category_rules", JSONArray())
         if (version < 5)
@@ -185,6 +205,16 @@ class PortableBackup(private val app: YardMoneyApplication) {
                             row.put("grossMinor", JSONObject.NULL).put("actualNetMinor", JSONObject.NULL)
                                 .put("incomeFrequency", "MONTHLY").put("spendingPeriod", "MONTHLY")
                         }
+                        if (version < 8) {
+                            if (table == "accounts") row.put("targetMinor", JSONObject.NULL)
+                            if (table == "goals")
+                                row.put("kind", "GENERAL")
+                                    .put("targetDate", JSONObject.NULL)
+                                    .put("accountId", JSONObject.NULL)
+                            if (table == "bill_templates")
+                                row.put("variableAmount", 0)
+                                    .put("liabilityAccountId", JSONObject.NULL)
+                        }
                         if (version < 7 && table == "bill_templates") {
                             row.put("bucket", if(row.getString("kind") == "SAVINGS") "SAVINGS" else "NEEDS")
                                 .put("category", "Other").put("groupName", "Other").put("notes", "")
@@ -238,7 +268,13 @@ class PortableBackup(private val app: YardMoneyApplication) {
                         )
                     }
                 }
-                listOf("commitments", "bill_templates", "category_limits", "category_rules")
+                listOf(
+                        "commitments",
+                        "bill_templates",
+                        "category_limits",
+                        "category_rules",
+                        "goals",
+                    )
                     .forEach { table ->
                         sql.query(
                                 "SELECT id FROM $table WHERE accountId IS NOT NULL AND accountId NOT IN (SELECT id FROM accounts)"
@@ -263,9 +299,16 @@ class PortableBackup(private val app: YardMoneyApplication) {
                     .use {
                         require(!it.moveToFirst()) { "Invalid import row." }
                     }
+                sql.query(
+                        "SELECT id FROM bill_templates WHERE liabilityAccountId IS NOT NULL AND liabilityAccountId NOT IN (SELECT id FROM accounts)"
+                    )
+                    .use {
+                        require(!it.moveToFirst()) { "Invalid plan account." }
+                    }
                 sql.query("PRAGMA foreign_key_check").use {
                     require(!it.moveToFirst()) { "Backup relationships are invalid." }
                 }
+                validateAccountTypes(sql)
                 fun check(query: String, message: String) {
                     sql.query(query).use { require(!it.moveToFirst()) { message } }
                 }
@@ -406,5 +449,131 @@ class PortableBackup(private val app: YardMoneyApplication) {
             throw e
         }
         app.storage.removeUnusedReceiptFiles(emptySet())
+    }
+
+    /**
+     * Restored account terms go through the same rules the app applies when they are entered, so a
+     * hand-edited backup cannot introduce a plan the app would never have accepted.
+     */
+    private fun validateAccountTypes(sql: androidx.sqlite.db.SupportSQLiteDatabase) {
+        fun text(c: Cursor, name: String) = c.getString(c.getColumnIndexOrThrow(name))
+        fun number(c: Cursor, name: String) = c.getLong(c.getColumnIndexOrThrow(name))
+        fun date(c: Cursor, name: String): LocalDate? {
+            val index = c.getColumnIndexOrThrow(name)
+            return if (c.isNull(index)) null else LocalDate.parse(c.getString(index))
+        }
+        sql.query("SELECT * FROM account_credit").use { c ->
+            while (c.moveToNext())
+                CreditCardMath.validate(
+                    CreditTerms(
+                        number(c, "creditLimitMinor"),
+                        number(c, "statementDay").toInt(),
+                        number(c, "paymentDueDay").toInt(),
+                        number(c, "aprBp").toInt(),
+                        number(c, "minimumBp").toInt(),
+                        number(c, "minimumFloorMinor"),
+                    )
+                )
+        }
+        sql.query("SELECT * FROM account_loan").use { c ->
+            while (c.moveToNext())
+                LoanMath.validate(
+                    LoanTerms(
+                        number(c, "principalMinor"),
+                        number(c, "annualRateBp").toInt(),
+                        text(c, "frequency"),
+                        number(c, "termPayments").toInt(),
+                        number(c, "instalmentMinor"),
+                        requireNotNull(date(c, "firstPaymentDate")),
+                    )
+                )
+        }
+        sql.query("SELECT * FROM pardna_plans").use { c ->
+            while (c.moveToNext()) {
+                require(text(c, "notes").length <= 500) { "Invalid pardna notes." }
+                PardnaMath.validate(
+                    PardnaPlan(
+                        number(c, "handMinor"),
+                        text(c, "frequency"),
+                        requireNotNull(date(c, "startDate")),
+                        number(c, "hands").toInt(),
+                        number(c, "handsHeld").toInt(),
+                        parseDrawPositions(text(c, "drawPositions")),
+                        number(c, "customDays").toInt(),
+                        number(c, "bankerTakesHand") == 1L,
+                    )
+                )
+            }
+        }
+        sql.query("SELECT * FROM holdings").use { c ->
+            while (c.moveToNext()) {
+                require(text(c, "kind") in HoldingKinds.all) { "Invalid holding kind." }
+                Quantity.parse(text(c, "units"))
+                require(
+                    number(c, "costMinor") in 0..Money.MAX_MINOR &&
+                        number(c, "valueMinor") in 0..Money.MAX_MINOR
+                ) {
+                    "Invalid holding value."
+                }
+                requireNotNull(date(c, "valueDate"))
+                val face = c.getColumnIndexOrThrow("faceValueMinor")
+                if (!c.isNull(face))
+                    BondMath.validate(
+                        BondTerms(
+                            c.getLong(face),
+                            number(c, "costMinor"),
+                            number(c, "couponRateBp").toInt(),
+                            text(c, "couponFrequency"),
+                            requireNotNull(date(c, "firstCouponDate")),
+                            requireNotNull(date(c, "maturityDate")),
+                        )
+                    )
+            }
+        }
+        sql.query("SELECT * FROM insurance_policies").use { c ->
+            while (c.moveToNext()) {
+                require(text(c, "policyType") in PolicyTypes.all) { "Invalid policy type." }
+                require(number(c, "coverageMinor") in 0..Money.MAX_MINOR) {
+                    "Invalid sum insured."
+                }
+                require(text(c, "notes").length <= 500) { "Invalid policy notes." }
+                PolicyMath.validate(
+                    PolicyTerms(
+                        number(c, "premiumMinor"),
+                        text(c, "frequency"),
+                        date(c, "nextDueDate"),
+                        date(c, "renewalDate"),
+                        number(c, "graceDays").toInt(),
+                        number(c, "customDays").toInt(),
+                    )
+                )
+            }
+        }
+        sql.query("SELECT * FROM goal_items").use { c ->
+            while (c.moveToNext()) {
+                require(text(c, "name").length in 1..120) { "Invalid goal item name." }
+                Quantity.parse(text(c, "quantity"))
+                require(number(c, "estimateMinor") in 0..Money.MAX_MINOR) {
+                    "Invalid goal item estimate."
+                }
+                require(number(c, "purchased") in 0..1) { "Invalid goal item." }
+            }
+        }
+        sql.query("SELECT kind,targetDate FROM goals").use { c ->
+            while (c.moveToNext()) {
+                require(c.getString(0) in FinanceRepository.GOAL_KINDS) { "Invalid goal kind." }
+                if (!c.isNull(1)) LocalDate.parse(c.getString(1))
+            }
+        }
+        sql.query("SELECT kind,targetMinor FROM accounts").use { c ->
+            while (c.moveToNext()) {
+                require(c.getString(0) in FinanceRepository.ACCOUNT_KINDS) {
+                    "Invalid account type."
+                }
+                require(c.isNull(1) || c.getLong(1) in 0..Money.MAX_MINOR) {
+                    "Invalid account target."
+                }
+            }
+        }
     }
 }

@@ -5,6 +5,81 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FinanceDao {
+    // Account types that carry behaviour. Terms cascade with their account, so a deleted account
+    // never leaves terms behind.
+    @Query("SELECT * FROM account_credit") suspend fun readCreditAccounts(): List<CreditAccount>
+
+    @Query("SELECT * FROM account_credit WHERE accountId=:id")
+    suspend fun creditAccount(id: String): CreditAccount?
+
+    @Upsert suspend fun put(credit: CreditAccount)
+
+    @Query("DELETE FROM account_credit WHERE accountId=:id") suspend fun deleteCredit(id: String)
+
+    @Query("SELECT * FROM account_loan") suspend fun readLoanAccounts(): List<LoanAccount>
+
+    @Query("SELECT * FROM account_loan WHERE accountId=:id")
+    suspend fun loanAccount(id: String): LoanAccount?
+
+    @Upsert suspend fun put(loan: LoanAccount)
+
+    @Query("DELETE FROM account_loan WHERE accountId=:id") suspend fun deleteLoan(id: String)
+
+    @Query("SELECT * FROM pardna_plans") suspend fun readPardnaAccounts(): List<PardnaAccount>
+
+    @Query("SELECT * FROM pardna_plans WHERE accountId=:id")
+    suspend fun pardnaAccount(id: String): PardnaAccount?
+
+    @Upsert suspend fun put(pardna: PardnaAccount)
+
+    @Query("DELETE FROM pardna_plans WHERE accountId=:id") suspend fun deletePardna(id: String)
+
+    @Query("SELECT * FROM holdings ORDER BY name") suspend fun readHoldings(): List<Holding>
+
+    @Query("SELECT * FROM holdings WHERE id=:id") suspend fun holding(id: String): Holding?
+
+    @Query("SELECT COUNT(*) FROM holdings WHERE accountId=:id")
+    suspend fun holdingCount(id: String): Int
+
+    @Upsert suspend fun put(holding: Holding)
+
+    @Query("DELETE FROM holdings WHERE id=:id") suspend fun deleteHolding(id: String)
+
+    @Query("SELECT * FROM insurance_policies ORDER BY insurer, policyNumber")
+    suspend fun readPolicies(): List<InsurancePolicy>
+
+    @Query("SELECT * FROM insurance_policies WHERE id=:id")
+    suspend fun policy(id: String): InsurancePolicy?
+
+    @Query("SELECT COUNT(*) FROM insurance_policies WHERE accountId=:id")
+    suspend fun policyCount(id: String): Int
+
+    @Upsert suspend fun put(policy: InsurancePolicy)
+
+    @Query("DELETE FROM insurance_policies WHERE id=:id") suspend fun deletePolicy(id: String)
+
+    @Query("SELECT * FROM goal_items ORDER BY rowid") suspend fun readGoalItems(): List<GoalItem>
+
+    @Query("SELECT * FROM goal_items WHERE goalId=:id") suspend fun goalItems(id: String): List<GoalItem>
+
+    @Query("SELECT * FROM goal_items WHERE id=:id") suspend fun goalItem(id: String): GoalItem?
+
+    @Upsert suspend fun put(item: GoalItem)
+
+    @Query("DELETE FROM goal_items WHERE id=:id") suspend fun deleteGoalItem(id: String)
+
+    @Update suspend fun update(goal: Goal)
+
+    @Query("DELETE FROM goals WHERE id=:id") suspend fun deleteGoal(id: String)
+
+    @Query("SELECT COUNT(*) FROM goal_contributions WHERE goalId=:id")
+    suspend fun goalContributionCount(id: String): Int
+
+    @Query("UPDATE goals SET accountId=NULL WHERE accountId=:id") suspend fun unassignGoals(id: String)
+
+    @Query("UPDATE bill_templates SET liabilityAccountId=NULL WHERE liabilityAccountId=:id")
+    suspend fun unassignTemplateLiability(id: String)
+
     @Query("SELECT * FROM import_batches ORDER BY createdAt DESC") suspend fun readImportBatches(): List<ImportBatch>
     @Query("SELECT * FROM import_mappings") suspend fun readImportMappings(): List<ImportMapping>
     @Query("SELECT * FROM import_batches WHERE id=:id") suspend fun importBatch(id: String): ImportBatch?

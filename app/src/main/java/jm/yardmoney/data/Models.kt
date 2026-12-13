@@ -34,6 +34,7 @@ data class FinanceSnapshot(
     val recurringGroups: List<RecurringGroup> = emptyList(),
     val categoryRules: List<CategoryRule> = emptyList(),
     val imports: ImportState = ImportState(emptyList(), emptyList()),
+    val accountTypes: AccountTypeState = AccountTypeState(),
 )
 
 data class TransactionInput(
