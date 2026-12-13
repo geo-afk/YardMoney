@@ -37,12 +37,40 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
         MoreShortcuts(
             buildList {
                 if ("Insights" !in inBar)
-                    add(MoreShortcut("Insights", "Spending, income and goals", Icons.Default.Insights, "Insights"))
+                    add(
+                        MoreShortcut(
+                            "Insights",
+                            "Spending, income and goals",
+                            Icons.Default.Insights,
+                            "Insights",
+                        )
+                    )
                 if ("Shop" !in inBar)
-                    add(MoreShortcut("Shop", "Lists, prices and receipts", Icons.Default.ShoppingCart, "Shop"))
+                    add(
+                        MoreShortcut(
+                            "Shop",
+                            "Lists, prices and receipts",
+                            Icons.Default.ShoppingCart,
+                            "Shop",
+                        )
+                    )
                 if ("Accounts" !in inBar)
-                    add(MoreShortcut("Accounts", "Balances, add or edit", Icons.Default.AccountBalanceWallet, "accounts"))
-                add(MoreShortcut("Scan a receipt", "Camera or image", Icons.Default.DocumentScanner, "scan"))
+                    add(
+                        MoreShortcut(
+                            "Accounts",
+                            "Balances, add or edit",
+                            Icons.Default.AccountBalanceWallet,
+                            "accounts",
+                        )
+                    )
+                add(
+                    MoreShortcut(
+                        "Scan a receipt",
+                        "Camera or image",
+                        Icons.Default.DocumentScanner,
+                        "scan",
+                    )
+                )
                 if ("Search" !in inBar)
                     add(MoreShortcut("Search", "Find any record", Icons.Default.Search, "Search"))
             },
@@ -50,7 +78,16 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
         )
         SectionHeading("Settings")
         data.ledger.profile?.let { profile ->
-            DropdownField("Spending period", profile.spendingPeriod, linkedMapOf("DAILY" to "Daily", "WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "YEARLY" to "Yearly")) { period ->
+            DropdownField(
+                "Spending period",
+                profile.spendingPeriod,
+                linkedMapOf(
+                    "DAILY" to "Daily",
+                    "WEEKLY" to "Weekly",
+                    "MONTHLY" to "Monthly",
+                    "YEARLY" to "Yearly",
+                ),
+            ) { period ->
                 model.act { model.repo.setSpendingPeriod(period) }
             }
         }
@@ -111,6 +148,18 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             { toggle("Navigation") },
         ) {
             NavigationPreferences()
+            FilledTonalButton(
+                onClick = { open("quickAdd") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Default.Bolt, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Quick add")
+            }
+            InfoNote(
+                "Quick add reads a whole record from one line, such as \"1200 groceries cash\". " +
+                    "It is on Home's actions and here."
+            )
         }
         SettingsGroup(
             "Receipt layout",
@@ -278,19 +327,19 @@ internal fun SettingsGroup(
 
 @Composable
 private fun ProfileSummary(profile: Profile) {
-    val rows =
-        buildList {
-            add("Name" to profile.name.ifBlank { "Not set" })
-            add(
-                "Take-home pay" to
-                    if (profile.typicalNetMinor == 0L) "Not set" else Money.format(profile.typicalNetMinor)
-            )
-            add("Paid" to (payFrequencyLabels[profile.frequency] ?: profile.frequency))
-            if (profile.frequency == "MONTHLY") add("Pay day" to profile.anchorDay.toString())
-            if (profile.frequency == "TWICE_MONTHLY")
-                add("Pay days" to "${profile.anchorDay} and ${profile.secondDay}")
-            add("Next payday" to profile.nextPayday)
-        }
+    val rows = buildList {
+        add("Name" to profile.name.ifBlank { "Not set" })
+        add(
+            "Take-home pay" to
+                if (profile.typicalNetMinor == 0L) "Not set"
+                else Money.format(profile.typicalNetMinor)
+        )
+        add("Paid" to (payFrequencyLabels[profile.frequency] ?: profile.frequency))
+        if (profile.frequency == "MONTHLY") add("Pay day" to profile.anchorDay.toString())
+        if (profile.frequency == "TWICE_MONTHLY")
+            add("Pay days" to "${profile.anchorDay} and ${profile.secondDay}")
+        add("Next payday" to profile.nextPayday)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { (label, value) ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -301,7 +350,12 @@ private fun ProfileSummary(profile: Profile) {
     }
 }
 
-internal data class MoreShortcut(val title: String, val detail: String, val icon: ImageVector, val route: String)
+internal data class MoreShortcut(
+    val title: String,
+    val detail: String,
+    val icon: ImageVector,
+    val route: String,
+)
 
 /** Pages that are not in the bottom bar, one tap away instead of buried in settings. */
 @Composable
@@ -312,7 +366,10 @@ private fun MoreShortcuts(shortcuts: List<MoreShortcut>, open: (String) -> Unit)
         val columns = if (maxWidth / scale >= 300.dp && scale <= 1.3f) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             shortcuts.chunked(columns).forEach { row ->
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     row.forEach { shortcut ->
                         Surface(
                             onClick = { open(shortcut.route) },

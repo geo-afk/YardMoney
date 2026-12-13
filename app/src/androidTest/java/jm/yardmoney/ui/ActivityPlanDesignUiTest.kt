@@ -47,7 +47,7 @@ class ActivityPlanDesignUiTest {
                                     )
                                 },
                                 bottomBar = {
-                                    MoneyNavigation(page, {}, {}, tabs = defaultNavigationTabs)
+                                    MoneyNavigation(page, {}, tabs = defaultNavigationTabs)
                                 },
                             ) { inset ->
                                 Box(Modifier.padding(inset)) {

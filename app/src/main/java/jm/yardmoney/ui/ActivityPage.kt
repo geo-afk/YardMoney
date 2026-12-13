@@ -24,13 +24,12 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import jm.yardmoney.core.Money
-import jm.yardmoney.ui.charts.ChartMath
 import jm.yardmoney.data.*
+import jm.yardmoney.ui.charts.ChartMath
 
 @Composable
 internal fun ActivityPage(
@@ -57,7 +56,9 @@ internal fun ActivityPage(
     var receiptsOpen by rememberSaveable { mutableStateOf(false) }
     val earliest =
         remember(data.ledger.transactions, kind) {
-            data.ledger.transactions.filter { it.kind == kind }.minOfOrNull { it.date }
+            data.ledger.transactions
+                .filter { it.kind == kind }
+                .minOfOrNull { it.date }
                 ?.let(LocalDate::parse)
         }
     val window =
@@ -106,10 +107,9 @@ internal fun ActivityPage(
                         wholeTo,
                         rows.map { LocalDate.parse(it.date) to it.amountMinor },
                     )
-                val same =
-                    rows.filter {
-                        it.date >= prior.first.toString() && it.date <= prior.second.toString()
-                    }
+                val same = rows.filter {
+                    it.date >= prior.first.toString() && it.date <= prior.second.toString()
+                }
                 ChartMath.average(wholeBins.map { it.amount }) to
                     Money.sum(same.map { it.amountMinor })
             }
@@ -174,132 +174,151 @@ internal fun ActivityPage(
             { expanded = false },
         )
     Page {
-        ActivityTypeTabs(kind) {
-            keyboard?.hide()
-            kind = it
-        }
-        HomePanel {
-            ActivityChartBody(
-                model,
-                selectedIndex,
-                select,
-                chooseRange,
-                step,
-                { pickingDates = true },
-                chartHeight = 220.dp,
-                expand = { expanded = true },
-            )
-        }
-        OutlinedTextField(
-            query,
-            { query = it },
-            modifier =
-                Modifier.fillMaxWidth().semantics { contentDescription = "Search transactions" },
-            placeholder = { Text("Search transactions") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            shape = RoundedCornerShape(24.dp),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-        )
-        if (selected != null)
-            Row(
-                Modifier.fillMaxWidth().testTag("Activity date filters"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Showing " +
-                        if (selected.start == selected.end) designDate(selected.start)
-                        else "${designDate(selected.start)} to ${designDate(selected.end)}",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                DesignChip("All dates", false, { selectedDate = "ALL" })
-            }
-        HomeSectionTitle(
-            when (kind) {
-                "EXPENSE" -> "Expense records"
-                "TRANSFER" -> "Transfer records"
-                "REFUND" -> "Refund records"
-                "ADJUSTMENT" -> "Adjustment records"
-                else -> "Income records"
+        // Swiping sideways moves between record types, and asks the tabs to change the selection
+        // so the bar and the list can never disagree about which is showing.
+        SectionSwipe(
+            recordKinds.keys.toList(),
+            kind,
+            {
+                keyboard?.hide()
+                kind = it
             },
-            "${visible.size} records · ${Money.format(Money.sum(visible.map { it.amountMinor }))}",
-        )
-        HomePanel {
-            if (visible.isEmpty())
-                Text(
-                    "No matching records. Choose another date or clear your search.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            val accountMap =
-                remember(data.accountEntries, data.ledger.accounts) {
-                    transactionAccounts(data.accountEntries, data.ledger.accounts)
-                }
-            visible.take(shown).forEach { tx ->
-                val accounts = accountMap[tx.id].orEmpty().joinToString { it.account.name }
-                HomeRecord(
-                    tx.description.ifBlank { tx.category },
-                    listOf(tx.category, accounts, designDate(LocalDate.parse(tx.date)))
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    (when (kind) {
-                        "EXPENSE" -> "−"
-                        "INCOME",
-                        "REFUND" -> "+"
-                        else -> ""
-                    }) + Money.format(tx.amountMinor),
-                    categoryIdentity(tx.category).icon,
-                    when {
-                        tx.category.contains("grocer", true) ->
-                            androidx.compose.ui.graphics.Color(0xFFFF805C)
-                        tx.category.contains("utilit", true) -> HomePurple
-                        else -> HomeBlue
-                    },
-                    click = { open("editTx:${tx.id}") },
+        ) {
+            ActivityTypeTabs(kind) {
+                keyboard?.hide()
+                kind = it
+            }
+            HomePanel {
+                ActivityChartBody(
+                    model,
+                    selectedIndex,
+                    select,
+                    chooseRange,
+                    step,
+                    { pickingDates = true },
+                    chartHeight = 220.dp,
+                    expand = { expanded = true },
                 )
             }
-            if (visible.size > shown)
-                OutlinedButton(
-                    onClick = { shown += 3 },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+            OutlinedTextField(
+                query,
+                { query = it },
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = "Search transactions"
+                    },
+                placeholder = { Text("Search transactions") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                shape = RoundedCornerShape(24.dp),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
+            )
+            if (selected != null)
+                Row(
+                    Modifier.fillMaxWidth().testTag("Activity date filters"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "Show ${minOf(3, visible.size - shown)} more",
-                        color = MaterialTheme.colorScheme.onSurface,
+                        "Showing " +
+                            if (selected.start == selected.end) designDate(selected.start)
+                            else "${designDate(selected.start)} to ${designDate(selected.end)}",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    DesignChip("All dates", false, { selectedDate = "ALL" })
+                }
+            HomeSectionTitle(
+                when (kind) {
+                    "EXPENSE" -> "Expense records"
+                    "TRANSFER" -> "Transfer records"
+                    "REFUND" -> "Refund records"
+                    "ADJUSTMENT" -> "Adjustment records"
+                    else -> "Income records"
+                },
+                "${visible.size} records · ${Money.format(Money.sum(visible.map { it.amountMinor }))}",
+            )
+            HomePanel {
+                if (visible.isEmpty())
+                    Text(
+                        "No matching records. Choose another date or clear your search.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                val accountMap =
+                    remember(data.accountEntries, data.ledger.accounts) {
+                        transactionAccounts(data.accountEntries, data.ledger.accounts)
+                    }
+                visible.take(shown).forEach { tx ->
+                    val accounts = accountMap[tx.id].orEmpty().joinToString { it.account.name }
+                    HomeRecord(
+                        tx.description.ifBlank { tx.category },
+                        listOf(tx.category, accounts, designDate(LocalDate.parse(tx.date)))
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        (when (kind) {
+                            "EXPENSE" -> "−"
+                            "INCOME",
+                            "REFUND" -> "+"
+                            else -> ""
+                        }) + Money.format(tx.amountMinor),
+                        categoryIdentity(tx.category).icon,
+                        when {
+                            tx.category.contains("grocer", true) ->
+                                androidx.compose.ui.graphics.Color(0xFFFF805C)
+                            tx.category.contains("utilit", true) -> HomePurple
+                            else -> HomeBlue
+                        },
+                        click = { open("editTx:${tx.id}") },
                     )
                 }
-        }
-        TextButton(onClick = { receiptsOpen = !receiptsOpen }, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                if (receiptsOpen) "Hide receipts & drafts"
-                else "Receipts & drafts (${data.receipt.receipts.size + data.receipt.drafts.size})"
-            )
-        }
-        if (receiptsOpen)
-            HomePanel {
-                OutlinedButton(onClick = { open("scan") }) { Text("Scan receipt") }
-                data.receipt.drafts.forEach { d ->
-                    Record("Review receipt", readableDate(d.createdDate), "Draft") { draft(d.id) }
-                }
-                data.receipt.receipts.take(30).forEach { r ->
-                    Record(
-                        r.merchant,
-                        readableDate(r.date) + " · " + r.branch,
-                        Money.format(r.totalMinor),
+                if (visible.size > shown)
+                    OutlinedButton(
+                        onClick = { shown += 3 },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(28.dp),
                     ) {
-                        open("receipt:${r.id}")
+                        Text(
+                            "Show ${minOf(3, visible.size - shown)} more",
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+            }
+            TextButton(
+                onClick = { receiptsOpen = !receiptsOpen },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (receiptsOpen) "Hide receipts & drafts"
+                    else
+                        "Receipts & drafts (${data.receipt.receipts.size + data.receipt.drafts.size})"
+                )
+            }
+            if (receiptsOpen)
+                HomePanel {
+                    OutlinedButton(onClick = { open("scan") }) { Text("Scan receipt") }
+                    data.receipt.drafts.forEach { d ->
+                        Record("Review receipt", readableDate(d.createdDate), "Draft") {
+                            draft(d.id)
+                        }
+                    }
+                    data.receipt.receipts.take(30).forEach { r ->
+                        Record(
+                            r.merchant,
+                            readableDate(r.date) + " · " + r.branch,
+                            Money.format(r.totalMinor),
+                        ) {
+                            open("receipt:${r.id}")
+                        }
                     }
                 }
-            }
+        }
     }
 }
 

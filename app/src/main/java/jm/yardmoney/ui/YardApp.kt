@@ -200,14 +200,7 @@ private fun MainPages(
                 )
             },
             bottomBar = {
-                if (!expanded)
-                    MoneyNavigation(
-                        if (quickAdd) "Quick Add" else tab,
-                        { tab = it },
-                        { quickAdd = true },
-                        addEnabled = !busy,
-                        tabs = navigationTabs,
-                    )
+                if (!expanded) MoneyNavigation(tab, { tab = it }, tabs = navigationTabs)
             },
         ) { inset ->
             Row(Modifier.padding(inset)) {
@@ -250,11 +243,7 @@ private fun MainPages(
                                                     MaterialTheme.colorScheme.onSurfaceVariant,
                                             ),
                                         selected = tab == label,
-                                        onClick = {
-                                            if (label == "Quick Add") quickAdd = true
-                                            else tab = label
-                                        },
-                                        enabled = label != "Quick Add" || !busy,
+                                        onClick = { tab = label },
                                         icon = {
                                             NavigationSelectionIcon(
                                                 tab == label,
@@ -382,6 +371,7 @@ private fun MainPages(
                                         "account"
                                     else "transaction"
                             }
+                            route == "quickAdd" -> quickAdd = true
                             route == "plan" -> tab = "Plan"
                             route in setOf("Insights", "Shop", "Search") -> tab = route
                             route == "transfer" || route == "cashOut" -> {

@@ -78,7 +78,6 @@ class ThemeUiTest {
                                 MoneyNavigation(
                                     "Activity",
                                     {},
-                                    {},
                                     tabs = allMoneyDestinations.map { it.label },
                                 )
                             }

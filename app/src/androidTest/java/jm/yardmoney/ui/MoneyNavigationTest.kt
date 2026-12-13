@@ -29,7 +29,6 @@ class MoneyNavigationTest {
                     MoneyNavigation(
                         selected,
                         { selected = it },
-                        {},
                         tabs = listOf("Home", "Activity", "Plan", "Shop", "More"),
                     )
                 }
@@ -48,73 +47,43 @@ class MoneyNavigationTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun quickAddHasAnEqualTargetAndRespectsBusyState() {
-        var busy by mutableStateOf(false)
-        var added = 0
+    fun theBarHoldsOnlyDestinationsAndEveryTabHasAnEqualTarget() {
         lateinit var inputMode: InputModeManager
+        var selected by mutableStateOf("Home")
         compose.setContent {
             inputMode = LocalInputModeManager.current
             YardTheme {
                 Box(Modifier.width(360.dp)) {
-                    MoneyNavigation("Home", {}, { added++ }, addEnabled = !busy)
+                    MoneyNavigation(selected, { selected = it }, tabs = defaultNavigationTabs)
                 }
             }
         }
-        val add = compose.onNodeWithContentDescription("Quick Add")
-        add.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
-        assertEquals(1, added)
-        // Buttons accept keyboard focus in keyboard mode, matching a connected keyboard.
+        // Quick add is on Home's actions, not in the bar, so the bar is destinations only.
+        compose.onNodeWithContentDescription("Quick Add").assertDoesNotExist()
+        compose.onNodeWithTag("Navigation Quick Add icon", useUnmergedTree = true)
+            .assertDoesNotExist()
+        // Every tab is the same size, so none is easier to hit than another.
+        val plan = compose.onNodeWithContentDescription("Plan").getUnclippedBoundsInRoot()
+        defaultNavigationTabs.forEach { label ->
+            val node = compose.onNodeWithContentDescription(label)
+            node.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            val bounds = node.getUnclippedBoundsInRoot()
+            assertEquals((plan.right - plan.left).value, (bounds.right - bounds.left).value, .1f)
+            assertEquals((plan.bottom - plan.top).value, (bounds.bottom - bounds.top).value, .1f)
+        }
+        compose.onNodeWithContentDescription("Shop").performClick()
+        compose.runOnIdle { assertEquals("Shop", selected) }
+        // Tabs accept keyboard focus in keyboard mode, matching a connected keyboard.
         compose.runOnIdle { assertTrue(inputMode.requestInputMode(InputMode.Keyboard)) }
         try {
             val home = compose.onNodeWithContentDescription("Home")
             home.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             home.assertIsFocused()
-            home.performKeyInput { repeat(2) { pressKey(Key.Tab) } }
-            add.assertIsFocused()
-            add.performKeyInput { pressKey(Key.Enter) }
-            assertEquals(2, added)
+            home.performKeyInput { pressKey(Key.Enter) }
+            compose.runOnIdle { assertEquals("Home", selected) }
         } finally {
             compose.runOnIdle { inputMode.requestInputMode(InputMode.Touch) }
         }
-        val bounds = add.getUnclippedBoundsInRoot()
-        val planBounds = compose.onNodeWithContentDescription("Plan").getUnclippedBoundsInRoot()
-        assertEquals(
-            (planBounds.right - planBounds.left).value,
-            (bounds.right - bounds.left).value,
-            .1f,
-        )
-        assertEquals(
-            (planBounds.bottom - planBounds.top).value,
-            (bounds.bottom - bounds.top).value,
-            .1f,
-        )
-        compose.runOnIdle { busy = true }
-        add.assertIsNotEnabled()
-    }
-
-    @Test
-    fun quickAddSelectionDoesNotChangeTheUnderlyingTab() {
-        var tab by mutableStateOf("Plan")
-        var open by mutableStateOf(false)
-        compose.setContent {
-            YardTheme {
-                Box(Modifier.width(360.dp)) {
-                    MoneyNavigation(if (open) "Quick Add" else tab, { tab = it }, { open = true })
-                }
-            }
-        }
-        compose.onNodeWithContentDescription("Quick Add").performTouchInput { click() }
-        compose.onNodeWithContentDescription("Quick Add").assertIsSelected()
-        compose.onNodeWithContentDescription("Plan").assertIsNotSelected()
-        assertEquals("Plan", tab)
-        compose.runOnIdle { open = false }
-        compose.onNodeWithContentDescription("Quick Add").assertIsNotSelected()
-        compose.onNodeWithContentDescription("Plan").assertIsSelected()
-        compose
-            .onNodeWithTag("Navigation Quick Add icon", useUnmergedTree = true)
-            .performTouchInput { click() }
-        compose.onNodeWithContentDescription("Quick Add").assertIsSelected()
-        assertEquals("Plan", tab)
     }
 
     @Test
@@ -122,16 +91,16 @@ class MoneyNavigationTest {
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, 2f)) {
-                YardTheme { Box(Modifier.width(320.dp)) { MoneyNavigation("Plan", {}, {}) } }
+                YardTheme { Box(Modifier.width(320.dp)) { MoneyNavigation("Plan", {}) } }
             }
         }
-        listOf("Home", "Activity", "Plan", "More", "Quick Add").forEach {
+        defaultNavigationTabs.forEach {
             compose
                 .onNodeWithContentDescription(it)
                 .assertIsDisplayed() // the bar never scrolls
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
-            if (it != "Quick Add") compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()
         }
     }
 

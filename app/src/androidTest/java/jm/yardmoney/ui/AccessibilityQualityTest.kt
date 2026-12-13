@@ -27,7 +27,7 @@ class AccessibilityQualityTest {
         compose.setContent {
             YardTheme {
                 var selected by remember { mutableStateOf("Home") }
-                Surface { MoneyNavigation(selected, { selected = it }, {}) }
+                Surface { MoneyNavigation(selected, { selected = it }) }
             }
         }
         // A full suite can launch this host before its window receives focus from the previous
@@ -44,10 +44,10 @@ class AccessibilityQualityTest {
         compose.onNodeWithContentDescription("Activity").performKeyInput { pressKey(Key.Enter) }
         compose.onNodeWithContentDescription("Activity").assertIsSelected()
         compose.onNodeWithContentDescription("Activity").performKeyInput { pressKey(Key.Tab) }
-        // The default bar puts Quick Add between Activity and Plan.
-        compose.onNodeWithContentDescription("Quick Add").assertIsFocused()
-        compose.onNodeWithContentDescription("Quick Add").performKeyInput { pressKey(Key.Tab) }
+        // Every tab in the default bar is a destination, so Tab simply moves along it.
         compose.onNodeWithContentDescription("Plan").assertIsFocused()
+        compose.onNodeWithContentDescription("Plan").performKeyInput { pressKey(Key.Tab) }
+        compose.onNodeWithContentDescription("Shop").assertIsFocused()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -63,7 +63,7 @@ class AccessibilityQualityTest {
                 ) {
                     Surface {
                         Box(Modifier.width(320.dp)) {
-                            MoneyNavigation(selected, { selected = it }, {})
+                            MoneyNavigation(selected, { selected = it })
                         }
                     }
                 }
@@ -72,7 +72,7 @@ class AccessibilityQualityTest {
         compose.enableAccessibilityChecks()
         compose.onRoot().tryPerformAccessibilityChecks()
         // Every default destination stays on screen and reachable, even at 2x text on 320dp.
-        for (label in defaultNavigationTabs - "Quick Add") {
+        for (label in defaultNavigationTabs) {
             compose
                 .onNodeWithContentDescription(label)
                 .assertWidthIsAtLeast(48.dp)

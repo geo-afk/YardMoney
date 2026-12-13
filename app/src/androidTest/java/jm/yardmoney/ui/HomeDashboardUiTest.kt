@@ -38,12 +38,7 @@ class HomeDashboardUiTest {
                                     HomeHeader(fixture.ledger.accounts, null, false, {}, {})
                                 },
                                 bottomBar = {
-                                    MoneyNavigation(
-                                        "Home",
-                                        {},
-                                        {},
-                                        tabs = defaultNavigationTabs,
-                                    )
+                                    MoneyNavigation("Home", {}, tabs = defaultNavigationTabs)
                                 },
                             ) { inset ->
                                 Box(Modifier.padding(inset)) {

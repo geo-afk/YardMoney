@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,12 +31,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import jm.yardmoney.ui.charts.ChartMath
-import jm.yardmoney.ui.charts.ChartNote
-import jm.yardmoney.ui.charts.MeterBar
 import jm.yardmoney.core.ColorContrast
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.*
+import jm.yardmoney.ui.charts.ChartMath
+import jm.yardmoney.ui.charts.ChartNote
+import jm.yardmoney.ui.charts.MeterBar
 
 internal val HomeGreen = Color(0xFF31D998)
 internal val HomeBlue = Color(0xFF6AA7FF)
@@ -311,23 +312,44 @@ internal fun DashboardPage(
         val actions: List<@Composable (Modifier) -> Unit> =
             listOf(
                 { m ->
+                    HomeAction(
+                        "Quick add",
+                        Icons.Default.Bolt,
+                        MaterialTheme.colorScheme.primary,
+                        m,
+                    ) {
+                        open("quickAdd")
+                    }
+                },
+                { m ->
                     HomeAction("Expense", Icons.Default.Add, MaterialTheme.colorScheme.primary, m) {
                         open("transaction")
                     }
                 },
-                { m -> HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, m) { open("cashOut") } },
+                { m ->
+                    HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, m) {
+                        open("cashOut")
+                    }
+                },
                 { m ->
                     HomeAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, HomeBlue, m) {
                         open("scan")
                     }
                 },
-                { m -> HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, m) { open("transfer") } },
+                { m ->
+                    HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, m) {
+                        open("transfer")
+                    }
+                },
             )
         val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.chunked(perRow).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     row.forEach { it(Modifier.weight(1f)) }
+                    // A short last row keeps its columns, so its actions line up with the row above
+                    // instead of spreading across the whole width.
+                    repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -538,6 +560,7 @@ private fun HomeAction(
     Column(
         modifier
             .clickable(enabled = !LocalSaving.current, role = Role.Button, onClick = click)
+            .testTag("Home action $label")
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
