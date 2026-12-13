@@ -77,7 +77,88 @@ internal fun MainForms(
             route.startsWith("editAccount:") -> {
                 val row = data.ledger.accounts.firstOrNull { it.account.id == id }
                 if (row == null) MissingRecordNotice(close)
-                else AccountEditor(model, row, busy, close) { setForm("deleteAccount:$id") }
+                else
+                    AccountEditor(model, row, busy, close, setForm) {
+                        setForm("deleteAccount:$id")
+                    }
+            }
+            // The terms an account's type carries, each opened from that account.
+            route.startsWith("creditTerms:") -> {
+                val row = data.ledger.accounts.firstOrNull { it.account.id == id }
+                if (row == null) MissingRecordNotice(close)
+                else
+                    CreditTermsEditor(
+                        model,
+                        row,
+                        data.accountTypes.credit(id),
+                        busy,
+                        close,
+                    )
+            }
+            route.startsWith("loanTerms:") -> {
+                val row = data.ledger.accounts.firstOrNull { it.account.id == id }
+                if (row == null) MissingRecordNotice(close)
+                else LoanTermsEditor(model, row, data.accountTypes.loan(id), busy, close)
+            }
+            route.startsWith("pardnaPlan:") -> {
+                val row = data.ledger.accounts.firstOrNull { it.account.id == id }
+                if (row == null) MissingRecordNotice(close)
+                else PardnaPlanEditor(model, row, data.accountTypes.pardna(id), busy, close)
+            }
+            route.startsWith("holding:") -> {
+                if (data.ledger.accounts.none { it.account.id == id }) MissingRecordNotice(close)
+                else HoldingEditor(model, id, null, busy, close)
+            }
+            route.startsWith("editHolding:") -> {
+                val holding = data.accountTypes.holdings.firstOrNull { it.id == id }
+                if (holding == null) MissingRecordNotice(close)
+                else
+                    HoldingEditor(model, holding.accountId, holding, busy, close) {
+                        setForm("deleteHolding:$id")
+                    }
+            }
+            route.startsWith("deleteHolding:") -> {
+                val holding = data.accountTypes.holdings.firstOrNull { it.id == id }
+                if (holding == null) MissingRecordNotice(close)
+                else
+                    RemoveDialog(
+                        "Remove ${holding.name}?",
+                        "The money you transferred into this account stays where it is. Record a withdrawal if it came back out.",
+                        busy,
+                        close,
+                    ) {
+                        model.act(close, "Holding removed") { model.repo.deleteHolding(id) }
+                    }
+            }
+            route.startsWith("revalue:") -> {
+                val holding = data.accountTypes.holdings.firstOrNull { it.id == id }
+                if (holding == null) MissingRecordNotice(close)
+                else RevalueHoldingSheet(model, holding, busy, close)
+            }
+            route.startsWith("policy:") -> {
+                if (data.ledger.accounts.none { it.account.id == id }) MissingRecordNotice(close)
+                else PolicyEditor(model, id, null, busy, close)
+            }
+            route.startsWith("editPolicy:") -> {
+                val policy = data.accountTypes.policies.firstOrNull { it.id == id }
+                if (policy == null) MissingRecordNotice(close)
+                else
+                    PolicyEditor(model, policy.accountId, policy, busy, close) {
+                        setForm("deletePolicy:$id")
+                    }
+            }
+            route.startsWith("deletePolicy:") -> {
+                val policy = data.accountTypes.policies.firstOrNull { it.id == id }
+                if (policy == null) MissingRecordNotice(close)
+                else
+                    RemoveDialog(
+                        "Remove this policy?",
+                        "Premiums already recorded stay in your activity. This only removes the policy's details.",
+                        busy,
+                        close,
+                    ) {
+                        model.act(close, "Policy removed") { model.repo.deletePolicy(id) }
+                    }
             }
             route.startsWith("deleteAccount:") -> {
                 val account = data.ledger.accounts.firstOrNull { it.account.id == id }?.account
@@ -123,6 +204,29 @@ internal fun MainForms(
         }
     }
 }
+
+/** A plain confirmation before something is taken away. */
+@Composable
+internal fun RemoveDialog(
+    title: String,
+    detail: String,
+    busy: Boolean,
+    close: () -> Unit,
+    remove: () -> Unit,
+) =
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = { Text(detail) },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = remove, shape = MaterialTheme.shapes.small) {
+                Text("Remove")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = close, shape = MaterialTheme.shapes.small) { Text("Keep") }
+        },
+    )
 
 @Composable
 internal fun MissingRecordNotice(close: () -> Unit) {

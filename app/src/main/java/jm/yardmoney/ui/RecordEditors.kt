@@ -46,15 +46,26 @@ internal fun NewAccountEditor(model: AppModel, busy: Boolean, close: () -> Unit)
     var kind by rememberSaveable { mutableStateOf("CASH") }
     var opening by rememberSaveable { mutableStateOf("") }
     var included by rememberSaveable { mutableStateOf("Included") }
+    var target by rememberSaveable { mutableStateOf("") }
     val openingMinor = parsedMoney(opening, allowNegative = true)
+    val targetMinor = if (target.isBlank()) null else parsedMoney(target)
     MoneyEntrySheet(
         "Add account",
         "Save account",
         busy,
-        name.isNotBlank() && openingMinor != null && kind in FinanceRepository.ACCOUNT_KINDS,
+        name.isNotBlank() &&
+            openingMinor != null &&
+            (target.isBlank() || targetMinor != null) &&
+            kind in FinanceRepository.ACCOUNT_KINDS,
         {
             model.act(close) {
-                model.repo.addAccount(name, kind, openingMinor ?: 0, included == "Included")
+                model.repo.addAccount(
+                    name,
+                    kind,
+                    openingMinor ?: 0,
+                    included == "Included",
+                    targetMinor,
+                )
             }
         },
         close,
@@ -63,17 +74,40 @@ internal fun NewAccountEditor(model: AppModel, busy: Boolean, close: () -> Unit)
     ) {
         MoneyEntrySection("Details") {
             Field("Name", name) { name = it }
-            DropdownField("Account type", kind, FinanceRepository.ACCOUNT_KINDS.associateWith(::accountKindLabel)) {
-                kind = it
+            AccountKindPicker(kind) { chosen ->
+                kind = chosen
+                // Money that is not everyday spending starts protected, which is almost always
+                // what is wanted; it can still be changed below.
+                included =
+                    if (chosen in FinanceRepository.PROTECTED_KINDS) "Protected" else "Included"
             }
         }
-        MoneyEntrySection("Starting balance") {
+        MoneyEntrySection(if (isLiabilityKind(kind)) "Starting balance" else "Opening balance") {
             Field("Opening balance (J$)", opening) { opening = it }
-            Hint("What is in the account today. Leave it blank to start from zero.")
+            Hint(
+                if (isLiabilityKind(kind))
+                    "What is already owed, as a negative amount such as −45000. Leave it blank if nothing is owed yet."
+                else "What is in the account today. Leave it blank to start from zero."
+            )
         }
+        if (kind == "EMERGENCY")
+            MoneyEntrySection("Target") {
+                MoneyField("Target (J$)", target) { target = it }
+                Hint("How big you want this fund to be. Leave it blank for no target.")
+            }
         MoneyEntrySection("Spending") {
             DropdownField("Safe to spend", included, spendableLabels) { included = it }
             Hint("Protected balances stay out of safe to spend, so bill and savings money isn't counted as free.")
+        }
+        accountTermsRoute(kind, "new")?.let {
+            Hint(
+                "Save the account first, then open it from Accounts to set " +
+                    when (kind) {
+                        "CREDIT_CARD" -> "its limit, dates and interest rate."
+                        "LOAN" -> "what was borrowed, the rate and the instalment."
+                        else -> "the banker, the hand and your draw position."
+                    }
+            )
         }
     }
 }

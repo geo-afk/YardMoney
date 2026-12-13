@@ -17,6 +17,7 @@ import jm.yardmoney.data.*
 @Composable
 internal fun AccountTile(row: AccountBalance, modifier: Modifier = Modifier, open: () -> Unit) {
     val color = identityColor(accountIdentity(row.account))
+    val kind = row.account.kind
     Card(
         onClick = open,
         modifier = modifier,
@@ -33,20 +34,31 @@ internal fun AccountTile(row: AccountBalance, modifier: Modifier = Modifier, ope
                 horizontalArrangement = Arrangement.spacedBy(YardSpace.sm),
             ) {
                 IdentityBadge(accountIdentity(row.account))
-                Text(
-                    row.account.name,
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(row.account.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        accountKindLabel(kind),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Icon(Icons.Default.ChevronRight, null)
             }
+            // The figure is labelled, because what a balance means depends on the kind: a card's
+            // is what is owed, a pardna's is what has been thrown in.
             Text(
-                Money.format(row.balanceMinor).replace(",", ",\u200B"),
+                accountBalanceLabel(kind),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                Money.format(accountDisplayMinor(kind, row.balanceMinor))
+                    .replace(",", ",\u200B"),
                 style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                if (row.account.included) "Included in safe to spend" else "Protected money",
+                accountBalanceNote(row.account, row.balanceMinor),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -176,22 +188,48 @@ internal fun AccountsPage(
                 TextButton(onClick = { open("account") }) { Text("Add account") }
             },
         )
+        val one = data.ledger.accounts.singleOrNull().takeIf { scope != null }
+        val totals = remember(data.ledger.accounts) { accountTotals(data.ledger.accounts) }
         MoneyCard {
             Text(
-                if (scope == null) "Combined balance" else "Account balance",
+                if (one == null) "What you hold, less what you owe"
+                else accountBalanceLabel(one.account.kind),
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                Money.format(Money.sum(data.ledger.accounts.map { it.balanceMinor })),
+                Money.format(
+                    if (one == null) totals.netMinor
+                    else accountDisplayMinor(one.account.kind, one.balanceMinor)
+                ),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
             )
-            InfoNote(
-                if (scope == null)
-                    "Includes protected accounts. Safe to spend excludes protected money."
-                else if (data.ledger.accounts.first().account.included) "Included in safe to spend"
-                else "Protected from everyday spending"
-            )
+            if (one == null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(YardSpace.lg),
+                ) {
+                    listOf("Held" to totals.heldMinor, "Owed" to totals.owedMinor).forEach {
+                        (label, amount) ->
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                Money.format(amount),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                InfoNote(
+                    "Everything you hold, cash and protected money alike, less what is owed on " +
+                        "cards and loans. Safe to spend counts only unprotected money."
+                )
+            } else InfoNote(accountBalanceNote(one.account, one.balanceMinor))
         }
         if (scope != null)
             TextButton(onClick = { select(null) }) {
@@ -199,12 +237,36 @@ internal fun AccountsPage(
                 Spacer(Modifier.width(8.dp))
                 Text("Combine all accounts")
             }
-        data.ledger.accounts.forEach { row ->
-            AccountTile(row, Modifier.fillMaxWidth()) { select(row.account.id) }
-            TextButton(onClick = { open("editAccount:" + row.account.id) }) {
-                Icon(Icons.Default.Tune, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Manage " + row.account.name)
+        if (one != null) AccountTypeDetail(data, one, today, open)
+        // Like sits with like, so a loan is never read as money you hold.
+        AccountGroup.entries.forEach { group ->
+            val rows = data.ledger.accounts.filter { accountGroup(it.account.kind) == group }
+            if (rows.isEmpty()) return@forEach
+            if (one == null)
+                SectionHeading(
+                    group.title,
+                    subtitle = group.detail,
+                    action = {
+                        Text(
+                            Money.format(
+                                Money.sum(
+                                    rows.map {
+                                        accountDisplayMinor(it.account.kind, it.balanceMinor)
+                                    }
+                                )
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    },
+                )
+            rows.forEach { row ->
+                AccountTile(row, Modifier.fillMaxWidth()) { select(row.account.id) }
+                TextButton(onClick = { open("editAccount:" + row.account.id) }) {
+                    Icon(Icons.Default.Tune, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Manage " + row.account.name)
+                }
             }
         }
         FinancialCharts(data, today)
