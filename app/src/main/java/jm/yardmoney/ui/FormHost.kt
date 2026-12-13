@@ -41,23 +41,126 @@ internal fun MainForms(
                 else CategoryRuleEditor(model, data, rule, busy) { setForm("categoryRules") }
             }
             route == "account" -> NewAccountEditor(model, busy, close)
-            route == "goal" -> GoalEditor(model, busy, close)
-            route == "safeExplanation" -> SafeExplanation(scopedFinance(data, scope), model.repo.today, { setForm(it) }, close)
+            route == "goal" -> GoalDetailEditor(model, data, null, busy, close, setForm)
+            route.startsWith("editGoal:") -> {
+                val goal = data.ledger.goals.firstOrNull { it.goal.id == id }
+                if (goal == null) MissingRecordNotice(close)
+                else
+                    GoalDetailEditor(model, data, goal, busy, close, setForm) {
+                        setForm("deleteGoal:$id")
+                    }
+            }
+            route.startsWith("deleteGoal:") -> {
+                val goal = data.ledger.goals.firstOrNull { it.goal.id == id }
+                if (goal == null) MissingRecordNotice(close)
+                else
+                    RemoveDialog(
+                        "Delete ${goal.goal.name}?",
+                        "Its items go with it. Nothing is removed from your accounts, and recorded savings stay in your activity.",
+                        busy,
+                        close,
+                    ) {
+                        model.act(close, "Goal deleted") { model.repo.deleteGoal(id) }
+                    }
+            }
+            route.startsWith("goalItems:") -> {
+                val goal = data.ledger.goals.firstOrNull { it.goal.id == id }
+                if (goal == null) MissingRecordNotice(close)
+                else GoalItemsSheet(model, data, goal, busy, close, setForm)
+            }
+            route.startsWith("goalItem:") -> {
+                if (data.ledger.goals.none { it.goal.id == id }) MissingRecordNotice(close)
+                else
+                    GoalItemEditor(
+                        model,
+                        data,
+                        id,
+                        null,
+                        busy,
+                        close = { setForm("goalItems:$id") },
+                    )
+            }
+            route.startsWith("editGoalItem:") -> {
+                val item = data.accountTypes.goalItems.firstOrNull { it.id == id }
+                if (item == null) MissingRecordNotice(close)
+                else
+                    GoalItemEditor(
+                        model,
+                        data,
+                        item.goalId,
+                        item,
+                        busy,
+                        close = { setForm("goalItems:${item.goalId}") },
+                    ) {
+                        setForm("deleteGoalItem:$id")
+                    }
+            }
+            route.startsWith("deleteGoalItem:") -> {
+                val item = data.accountTypes.goalItems.firstOrNull { it.id == id }
+                if (item == null) MissingRecordNotice(close)
+                else
+                    RemoveDialog(
+                        "Remove ${item.name}?",
+                        "It comes off this goal's list. The goal's target does not change.",
+                        busy,
+                        close,
+                    ) {
+                        model.act({ setForm("goalItems:${item.goalId}") }, "Item removed") {
+                            model.repo.deleteGoalItem(id)
+                        }
+                    }
+            }
+            route == "safeExplanation" ->
+                SafeExplanation(
+                    scopedFinance(data, scope),
+                    model.repo.today,
+                    { setForm(it) },
+                    close,
+                )
             route == "recurring" -> RecurringEditor(model, data, null, scope, busy, close)
             route.startsWith("editRecurring:") -> {
                 val template = data.templates.find { it.id == id }
-                if(template == null) MissingRecordNotice(close)
+                if (template == null) MissingRecordNotice(close)
                 else RecurringEditor(model, data, template, scope, busy, close)
             }
             route == "recurringGroup" -> RecurringGroupEditor(model, busy, close)
             route.startsWith("toggleRecurring:") || route.startsWith("deleteRecurring:") -> {
                 val template = data.templates.find { it.id == id }
-                if(template == null) MissingRecordNotice(close)
-                else AlertDialog(onDismissRequest = close,
-                    title = { Text(if(route.startsWith("delete")) "Delete ${template.name}?" else if(template.active) "Pause ${template.name}?" else "Resume ${template.name}?") },
-                    text = { Text(if(route.startsWith("delete")) "Unpaid dates are removed. Paid history stays in Activity." else "Paused payments are excluded from your plan. Resuming restores unpaid dates, including overdue payments.") },
-                    confirmButton = { TextButton(enabled = !busy, onClick = { model.act(close) { if(route.startsWith("delete")) model.repo.deleteRecurring(id) else model.repo.setRecurringActive(id, !template.active) } }) { Text("Confirm") } },
-                    dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+                if (template == null) MissingRecordNotice(close)
+                else
+                    AlertDialog(
+                        onDismissRequest = close,
+                        title = {
+                            Text(
+                                if (route.startsWith("delete")) "Delete ${template.name}?"
+                                else if (template.active) "Pause ${template.name}?"
+                                else "Resume ${template.name}?"
+                            )
+                        },
+                        text = {
+                            Text(
+                                if (route.startsWith("delete"))
+                                    "Unpaid dates are removed. Paid history stays in Activity."
+                                else
+                                    "Paused payments are excluded from your plan. Resuming restores unpaid dates, including overdue payments."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !busy,
+                                onClick = {
+                                    model.act(close) {
+                                        if (route.startsWith("delete"))
+                                            model.repo.deleteRecurring(id)
+                                        else model.repo.setRecurringActive(id, !template.active)
+                                    }
+                                },
+                            ) {
+                                Text("Confirm")
+                            }
+                        },
+                        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+                    )
             }
             route == "commitment" ->
                 ReservationEditor(model, data, null, scope, busy, close = close)
@@ -165,8 +268,7 @@ internal fun MainForms(
                 if (account == null) MissingRecordNotice(close)
                 else DeleteAccountDialog(model, account.name, account.id, busy, close)
             }
-            route == "profile" ->
-                data.ledger.profile?.let { ProfileEditor(model, it, busy, close) }
+            route == "profile" -> data.ledger.profile?.let { ProfileEditor(model, it, busy, close) }
             route.startsWith("editCommit:") ->
                 data.ledger.commitments
                     .find { it.commitment.id == id }

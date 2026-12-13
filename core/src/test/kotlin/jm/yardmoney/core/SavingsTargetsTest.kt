@@ -148,27 +148,34 @@ class SavingsTargetsTest {
 
     @Test
     fun theRateIsWhatHasActuallyBeenGoingInNotAnAssumedAmount() {
+        // Three months running, J$1,000 each: J$1,000 a month.
         val contributions =
             listOf(
                 LocalDate.of(2026, 1, 15) to 100_000L,
                 LocalDate.of(2026, 2, 15) to 100_000L,
                 LocalDate.of(2026, 3, 15) to 100_000L,
             )
-        assertEquals(
-            100_000L,
-            SavingsTargets.observedRateMinor(contributions, "MONTHLY", LocalDate.of(2026, 4, 15)),
-        )
+        assertEquals(100_000L, SavingsTargets.observedRateMinor(contributions, "MONTHLY"))
         // One contribution is not yet a rate; neither is none.
-        assertNull(
-            SavingsTargets.observedRateMinor(
-                contributions.take(1),
-                "MONTHLY",
-                LocalDate.of(2026, 4, 15),
+        assertNull(SavingsTargets.observedRateMinor(contributions.take(1), "MONTHLY"))
+        assertNull(SavingsTargets.observedRateMinor(emptyList(), "MONTHLY"))
+    }
+
+    @Test
+    fun aSkippedPeriodLowersTheRateBecauseLessWentIn() {
+        // The same J$2,000, but spread over three months instead of two.
+        val steady =
+            listOf(
+                LocalDate.of(2026, 1, 15) to 100_000L,
+                LocalDate.of(2026, 2, 15) to 100_000L,
             )
-        )
-        assertNull(
-            SavingsTargets.observedRateMinor(emptyList(), "MONTHLY", LocalDate.of(2026, 4, 15))
-        )
+        val gapped =
+            listOf(
+                LocalDate.of(2026, 1, 15) to 100_000L,
+                LocalDate.of(2026, 3, 15) to 100_000L,
+            )
+        assertEquals(100_000L, SavingsTargets.observedRateMinor(steady, "MONTHLY"))
+        assertEquals(66_667L, SavingsTargets.observedRateMinor(gapped, "MONTHLY"))
     }
 
     @Test
@@ -179,10 +186,9 @@ class SavingsTargetsTest {
                 LocalDate.of(2026, 2, 15) to -50_000L,
                 LocalDate.of(2026, 3, 15) to 100_000L,
             )
-        assertEquals(
-            100_000L,
-            SavingsTargets.observedRateMinor(mixed, "MONTHLY", LocalDate.of(2026, 3, 15)),
-        )
+        // Two payments of J$1,000 across three months: the withdrawal between them is not a
+        // payment in, so the rate is what went in over that stretch.
+        assertEquals(66_667L, SavingsTargets.observedRateMinor(mixed, "MONTHLY"))
     }
 
     @Test

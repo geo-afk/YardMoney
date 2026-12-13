@@ -406,15 +406,11 @@ private fun PlanOverview(
         if (data.ledger.goals.isEmpty())
             PlanMuted("No goals yet. A goal shows how close you are to a target.")
         data.ledger.goals.forEach { goal ->
-            MeterBar(
-                goal.goal.name,
-                goal.goal.targetMinor,
-                goal.savedMinor,
-                budgetGroupColor("SAVINGS"),
-                usedWord = "saved",
-                leftWord = "to go",
-            )
+            // Worked out per goal rather than per redraw: it reads every contribution's date.
+            val outlook = remember(data, today, goal.goal.id) { goalOutlook(data, goal, today) }
+            GoalProgressCard(outlook, open = open)
         }
+        PlanAction("Create a savings goal") { open("goal") }
     }
     HomePanel {
         // Stacked rather than side by side, so the amount never wraps mid-word at large text sizes.
@@ -445,7 +441,7 @@ private fun PlanOverview(
         PlanLink(
             Icons.Default.Savings,
             "Create a savings goal",
-            "Put money aside for something specific",
+            "An amount to reach, or specific things to buy",
         ) {
             open("goal")
         }

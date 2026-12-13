@@ -347,6 +347,22 @@ private fun PardnaDetail(
             }
         }
         if (progress.drawsDue > 0) DetailAction("Record a hand you drew") { open("pardnaDraw:$id") }
+        // A goal that names this account is fed by the throws themselves, since each one moves
+        // money the goal is tracking across into protected savings.
+        val goal = data.ledger.goals.firstOrNull { it.goal.accountId == id }
+        if (goal == null) {
+            ChartNote(
+                "Saving this pardna for something? Make a goal and keep its money in this " +
+                    "account, and every throw counts towards it."
+            )
+            DetailAction("Save this toward a goal") { open("goal") }
+        } else {
+            ChartNote(
+                "Counts towards ${goal.goal.name}: ${Money.format(goal.savedMinor)} of " +
+                    "${Money.format(goal.goal.targetMinor)} saved."
+            )
+            DetailAction("Open ${goal.goal.name}") { open("editGoal:${goal.goal.id}") }
+        }
         DetailAction("Edit pardna plan") { open("pardnaPlan:$id") }
         if (pardna.notes.isNotBlank()) ChartNote(pardna.notes)
     }

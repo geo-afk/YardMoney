@@ -113,20 +113,24 @@ object SavingsTargets {
     }
 
     /**
-     * The rate money has actually been going in: total contributions over the periods they span.
-     * Null when there is not yet enough history for an average to mean anything.
+     * The rate money has actually been going in, measured over the stretch it was going in:
+     * everything paid in, divided by the periods from the first payment to the last, that first one
+     * counted. A skipped period lowers the rate, as it should; a gap since the last payment does
+     * not, because the stretch is what is being measured, not how long ago it ended.
+     *
+     * Withdrawals are left out: this is the rate of saving, not the net change. Null below two
+     * payments, since one payment is not yet a rate.
      */
     fun observedRateMinor(
         contributions: List<Pair<LocalDate, Long>>,
         frequency: String,
-        today: LocalDate,
         customDays: Int = 1,
     ): Long? {
         val positive = contributions.filter { it.second > 0 }
         if (positive.size < 2) return null
         val first = positive.minOf { it.first }
-        val periods = periodsBetween(first, today, frequency, customDays)
-        if (periods <= 0) return null
+        val last = positive.maxOf { it.first }
+        val periods = periodsBetween(first, last, frequency, customDays) + 1
         return BigDecimal.valueOf(Money.sum(positive.map { it.second }))
             .divide(BigDecimal(periods), 0, RoundingMode.HALF_UP)
             .longValueExact()

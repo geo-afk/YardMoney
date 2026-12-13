@@ -112,42 +112,6 @@ internal fun NewAccountEditor(model: AppModel, busy: Boolean, close: () -> Unit)
     }
 }
 
-/** A new savings goal with an optional amount already put aside. */
-@Composable
-internal fun GoalEditor(model: AppModel, busy: Boolean, close: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var target by rememberSaveable { mutableStateOf("") }
-    var saved by rememberSaveable { mutableStateOf("") }
-    val targetMinor = parsedMoney(target)
-    val savedMinor = parsedMoney(saved)
-    val canSave = name.isNotBlank() && targetMinor != null && targetMinor > 0 && savedMinor != null
-    MoneyEntrySheet(
-        "Savings goal",
-        "Save goal",
-        busy,
-        canSave,
-        { model.act(close) { model.repo.addGoal(name, targetMinor ?: 0, savedMinor ?: 0) } },
-        close,
-        dirty = name.isNotBlank() || target.isNotBlank() || saved.isNotBlank(),
-        keyValue = "newGoal",
-    ) {
-        MoneyEntrySection("Goal") {
-            Field("Name", name) { name = it }
-            MoneyField("Target (J$)", target, prominent = true) { target = it }
-        }
-        MoneyEntrySection("Already saved (optional)") {
-            Field("Already saved elsewhere (J$)", saved) { saved = it }
-            Hint("Money you put aside before using YardMoney. It counts towards the goal but adds no money to your accounts.")
-        }
-        if (targetMinor != null && targetMinor > 0 && savedMinor != null)
-            Hint(
-                if (savedMinor >= targetMinor) "This goal is already reached."
-                else "${Money.format(targetMinor - savedMinor)} to go."
-            )
-    }
-}
-
-/** Names a new group for recurring bills. */
 @Composable
 internal fun RecurringGroupEditor(model: AppModel, busy: Boolean, close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }

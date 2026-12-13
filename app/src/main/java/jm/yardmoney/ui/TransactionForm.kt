@@ -85,7 +85,18 @@ internal fun TransactionForm(
                 ?: ""
         )
     }
-    var goal by rememberSaveable { mutableStateOf("") }
+    // A transfer into an account a goal names counts towards that goal, so it starts chosen. This
+    // is what makes a pardna feed a goal: each throw moves protected money the goal is tracking.
+    var goal by
+        rememberSaveable {
+            mutableStateOf(
+                data.ledger.goals
+                    .firstOrNull { it.goal.accountId != null && it.goal.accountId == destination }
+                    ?.goal
+                    ?.id
+                    .orEmpty()
+            )
+        }
     var refund by rememberSaveable { mutableStateOf("") }
     var splits by rememberSaveable { mutableStateOf("") }
     val originalFields = rememberSaveable {
