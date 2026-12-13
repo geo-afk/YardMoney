@@ -166,6 +166,7 @@ private fun CreditCardDetail(
             "Utilisation is read when the statement closes, not when you pay, so paying before " +
                 "it closes is what lowers the figure a lender sees."
         )
+        if (owed > 0) DetailAction("Record a payment") { open("payLiability:$id") }
         DetailAction("Edit card terms") { open("creditTerms:$id") }
     }
 }
@@ -241,6 +242,7 @@ private fun LoanDetail(
                     ". Recording it puts the interest in your spending and the rest against the debt."
             )
         }
+        if (outstanding > 0) DetailAction("Record a payment") { open("payLiability:$id") }
         DetailAction("Edit loan terms") { open("loanTerms:$id") }
     }
 }

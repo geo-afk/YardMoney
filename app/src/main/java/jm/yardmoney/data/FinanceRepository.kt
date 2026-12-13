@@ -418,19 +418,24 @@ class FinanceRepository(private val db: YardDatabase) {
             require(i.kind == "EXPENSE" || transfer)
             val c = dao.commitment(cid) ?: error("Commitment not found.")
             if (c.kind == "SAVINGS") require(transfer) { "Move savings to a protected account." }
-            if (c.kind == "BILL" || c.kind == "DEBT")
-                require(i.kind == "EXPENSE") {
-                    "Bill and debt payments must be recorded as spending."
-                }
+            // A debt payment is both: the interest is spending, the principal moves into the
+            // account that holds the debt. So either leg may settle it.
+            if (c.kind == "BILL")
+                require(i.kind == "EXPENSE") { "Bill payments must be recorded as spending." }
             if (transfer)
                 require(!dao.account(i.toAccountId!!)!!.included) {
                     "Use a protected destination before releasing this reservation."
                 }
             val remaining = c.amountMinor - dao.settled(cid)
-            require(i.amountMinor <= remaining) {
-                "Payment exceeds this commitment. Record extra spending separately."
-            }
-            dao.insert(Settlement(id(), cid, tx, i.amountMinor))
+            require(remaining > 0) { "This payment is already settled in full." }
+            // The amount actually paid is recorded in full. A payment larger than was reserved
+            // releases the reservation and no more; the rest is ordinary spending, counted once.
+            val settled = minOf(i.amountMinor, remaining)
+            dao.insert(Settlement(id(), cid, tx, settled))
+            // Paid less, and that was the whole payment: the occurrence closes at what was paid,
+            // so a bill that came to less stops being chased.
+            if (i.settleRemainder && settled < remaining)
+                dao.update(c.copy(amountMinor = dao.settled(cid)))
         }
         i.goalId?.let { gid ->
             require(transfer)
@@ -447,6 +452,75 @@ class FinanceRepository(private val db: YardDatabase) {
             dao.insert(GoalContribution(id(), gid, tx, contribution))
         }
         return tx
+    }
+
+    /**
+     * One loan instalment, recorded as the two things it is: the interest, which is spending, and
+     * the principal, which moves into the account holding the debt. Both commit together, so a
+     * payment can never land half-recorded.
+     *
+     * [interestMinor] and [principalMinor] are what was actually paid, whatever the schedule said.
+     * Either may be zero: an interest-only payment moves no principal, and a payment on a loan
+     * charging no interest is all principal.
+     */
+    suspend fun payLoanInstalment(
+        key: String,
+        fromAccountId: String,
+        loanAccountId: String,
+        date: LocalDate,
+        interestMinor: Long,
+        principalMinor: Long,
+        description: String,
+        commitmentId: String? = null,
+        interestCategory: String = "Loan interest",
+        settleRemainder: Boolean = false,
+    ): List<String> = db.withTransaction {
+        val loan = dao.account(loanAccountId) ?: error("Choose a valid loan account.")
+        require(loan.kind in ACCOUNT_KINDS && !loan.included) {
+            "A loan payment pays into a protected account."
+        }
+        require(fromAccountId != loanAccountId) { "Choose the account the payment comes from." }
+        require(interestMinor >= 0 && principalMinor >= 0) { "Enter amounts of zero or more." }
+        require(Math.addExact(interestMinor, principalMinor) > 0) {
+            "Enter what you are paying."
+        }
+        val posted = mutableListOf<String>()
+        if (interestMinor > 0)
+            posted +=
+                postInside(
+                    TransactionInput(
+                        "$key:interest",
+                        "EXPENSE",
+                        interestMinor,
+                        date,
+                        description,
+                        interestCategory,
+                        "NEEDS",
+                        fromAccountId,
+                        commitmentId = commitmentId,
+                        // Only the last leg may close a short occurrence, so the principal is
+                        // never shut out by the interest settling first.
+                        settleRemainder = settleRemainder && principalMinor == 0L,
+                    )
+                )
+        if (principalMinor > 0)
+            posted +=
+                postInside(
+                    TransactionInput(
+                        "$key:principal",
+                        "TRANSFER",
+                        principalMinor,
+                        date,
+                        description,
+                        interestCategory,
+                        "NEEDS",
+                        fromAccountId,
+                        loanAccountId,
+                        commitmentId = commitmentId,
+                        settleRemainder = settleRemainder,
+                    )
+                )
+        posted
     }
 
     suspend fun deleteTransaction(id: String) = db.withTransaction {

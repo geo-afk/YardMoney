@@ -245,11 +245,151 @@ class RepositoryTest {
     }
 
     @Test
-    fun excessBillPaymentIsAtomic() = runBlocking {
+    fun payingMoreThanWasReservedReleasesItOnceAndSpendsTheRest() = runBlocking {
+        // J$10 reserved, J$100 actually paid: what matters for a loan or a metered bill.
         repo.addCommitment("Bill", "BILL", 1000, repo.today)
         val c = repo.snapshot.first().ledger.commitments.single().commitment
-        fails { repo.post(expense(commit = c.id)) }
-        assertEquals(100000L, repo.snapshot.first().ledger.accounts.single().balanceMinor)
+        repo.post(expense(commit = c.id))
+        val state = repo.snapshot.first()
+        // The whole payment leaves the account and the whole payment is spending.
+        assertEquals(90000L, state.ledger.accounts.single().balanceMinor)
+        assertEquals(10000L, state.ledger.transactions.single { it.kind == "EXPENSE" }.amountMinor)
+        assertEquals(10000L, Money.sum(state.splits.map { it.amountMinor }))
+        // The reservation is released, and only by what was reserved: never counted twice.
+        val row = state.ledger.commitments.single()
+        assertEquals(0L, row.remainingMinor)
+        assertEquals(1000L, row.fulfilledMinor)
+    }
+
+    @Test
+    fun payingLessLeavesTheRestReservedUnlessItWasTheWholePayment() = runBlocking {
+        repo.addCommitment("Light bill", "BILL", 20000, repo.today)
+        val first = repo.snapshot.first().ledger.commitments.single().commitment
+        repo.post(expense("part", 8000, first.id))
+        assertEquals(12000L, repo.snapshot.first().ledger.commitments.single().remainingMinor)
+        // The bill came to less than planned, and that was all of it.
+        repo.post(
+            TransactionInput(
+                "rest",
+                "EXPENSE",
+                5000,
+                today,
+                "Light bill",
+                "Utilities",
+                "NEEDS",
+                cash,
+                commitmentId = first.id,
+                settleRemainder = true,
+            )
+        )
+        val row = repo.snapshot.first().ledger.commitments.single()
+        assertEquals(0L, row.remainingMinor)
+        assertEquals(13000L, row.fulfilledMinor)
+        // The occurrence now stands at what was actually paid, so nothing is still chased.
+        assertEquals(13000L, row.commitment.amountMinor)
+    }
+
+    @Test
+    fun aSettledPaymentTakesNoFurtherPayment() = runBlocking {
+        repo.addCommitment("Bill", "BILL", 1000, repo.today)
+        val c = repo.snapshot.first().ledger.commitments.single().commitment
+        repo.post(expense("first", 1000, c.id))
+        fails { repo.post(expense("second", 1000, c.id)) }
+        assertEquals(1000L, repo.snapshot.first().ledger.commitments.single().fulfilledMinor)
+    }
+
+    @Test
+    fun aLoanPaymentSpendsItsInterestAndMovesTheRestAgainstTheDebt() = runBlocking {
+        val loan = repo.addAccount("Car loan", "LOAN", -60_000_000, false)
+        repo.saveLoanTerms(
+            loan,
+            "Credit union",
+            LoanTerms(60_000_000, 1_200, "MONTHLY", 24, 0, repo.today),
+        )
+        repo.post(
+            TransactionInput("top-up", "INCOME", 5_000_000, today, "Pay", "Salary", "NEEDS", cash)
+        )
+        val posted =
+            repo.payLoanInstalment(
+                "instalment-1",
+                cash,
+                loan,
+                today,
+                interestMinor = 600_000,
+                principalMinor = 2_224_409,
+                description = "Car loan",
+            )
+        assertEquals(2, posted.size)
+        val state = repo.snapshot.first()
+        // The debt falls by the principal only; the interest is gone, not owed.
+        assertEquals(
+            -57_775_591L,
+            state.ledger.accounts.single { it.account.id == loan }.balanceMinor,
+        )
+        // The whole instalment leaves the account it was paid from.
+        assertEquals(
+            100000L + 5_000_000L - 600_000L - 2_224_409L,
+            state.ledger.accounts.single { it.account.id == cash }.balanceMinor,
+        )
+        // Only the interest is spending. The principal is a movement, never an expense.
+        assertEquals(600_000L, Money.sum(state.splits.map { it.amountMinor }))
+        assertEquals(
+            1,
+            state.ledger.transactions.count { it.kind == "EXPENSE" && it.amountMinor == 600_000L },
+        )
+        assertEquals(
+            1,
+            state.ledger.transactions.count {
+                it.kind == "TRANSFER" && it.amountMinor == 2_224_409L
+            },
+        )
+    }
+
+    @Test
+    fun aLoanPaymentSettlesItsReservationFromBothItsLegs() = runBlocking {
+        val loan = repo.addAccount("Car loan", "LOAN", -60_000_000, false)
+        repo.post(
+            TransactionInput("top-up", "INCOME", 5_000_000, today, "Pay", "Salary", "NEEDS", cash)
+        )
+        repo.addCommitment("Car loan", "DEBT", 2_824_409, repo.today)
+        val c = repo.snapshot.first().ledger.commitments.single().commitment
+        repo.payLoanInstalment(
+            "instalment-1",
+            cash,
+            loan,
+            today,
+            interestMinor = 600_000,
+            principalMinor = 2_224_409,
+            description = "Car loan",
+            commitmentId = c.id,
+        )
+        val row = repo.snapshot.first().ledger.commitments.single()
+        // Both legs together release the reservation exactly once.
+        assertEquals(2_824_409L, row.fulfilledMinor)
+        assertEquals(0L, row.remainingMinor)
+    }
+
+    @Test
+    fun anInterestOnlyPaymentMovesNoPrincipalAndAPaymentNeedsAnAmount() = runBlocking {
+        val loan = repo.addAccount("Car loan", "LOAN", -60_000_000, false)
+        val posted =
+            repo.payLoanInstalment(
+                "interest-only",
+                cash,
+                loan,
+                today,
+                interestMinor = 600_000,
+                principalMinor = 0,
+                description = "Car loan",
+            )
+        assertEquals(1, posted.size)
+        assertEquals(
+            -60_000_000L,
+            repo.snapshot.first().ledger.accounts.single { it.account.id == loan }.balanceMinor,
+        )
+        fails { repo.payLoanInstalment("empty", cash, loan, today, 0, 0, "Car loan") }
+        // A payment into the account it came from is not a payment at all.
+        fails { repo.payLoanInstalment("same", loan, loan, today, 0, 1000, "Car loan") }
     }
 
     @Test

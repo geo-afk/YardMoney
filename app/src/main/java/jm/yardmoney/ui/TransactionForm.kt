@@ -35,8 +35,13 @@ internal fun TransactionForm(
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     val remaining =
         data.ledger.commitments.find { it.commitment.id == commitment?.id }?.remainingMinor
+    // A payment that is never quite the same starts empty rather than with a figure that is
+    // probably wrong; what was reserved is said beneath it instead.
+    val variableAmount = commitment?.let { templateFor(data, it)?.variableAmount } == true
     var amount by rememberSaveable {
-        mutableStateOf(initialDraft?.amount ?: remaining?.let(Money::input) ?: "")
+        mutableStateOf(
+            initialDraft?.amount ?: remaining?.takeIf { !variableAmount }?.let(Money::input) ?: ""
+        )
     }
     var date by rememberSaveable {
         mutableStateOf(initialDraft?.date ?: model.repo.today.toString())
@@ -44,8 +49,16 @@ internal fun TransactionForm(
     var description by rememberSaveable {
         mutableStateOf(initialDraft?.description ?: commitment?.name ?: "")
     }
-    var category by rememberSaveable { mutableStateOf(initialDraft?.category ?: commitment?.let { templateFor(data, it)?.category } ?: "Other") }
-    var bucket by rememberSaveable { mutableStateOf(initialDraft?.bucket ?: commitment?.let { commitmentBucket(data, it) } ?: "NEEDS") }
+    var category by rememberSaveable {
+        mutableStateOf(
+            initialDraft?.category ?: commitment?.let { templateFor(data, it)?.category } ?: "Other"
+        )
+    }
+    var bucket by rememberSaveable {
+        mutableStateOf(
+            initialDraft?.bucket ?: commitment?.let { commitmentBucket(data, it) } ?: "NEEDS"
+        )
+    }
     var account by rememberSaveable {
         mutableStateOf(
             (if (cashOut)
@@ -80,25 +93,30 @@ internal fun TransactionForm(
                     else null)
                     ?.account
                     ?.id
-                ?: (if (initialDraft?.bucket == "SAVINGS" || commitment?.kind == "SAVINGS") data.ledger.accounts.firstOrNull { it.account.kind == "SAVINGS" && it.account.id != account }?.account?.id else null)
+                ?: (if (initialDraft?.bucket == "SAVINGS" || commitment?.kind == "SAVINGS")
+                    data.ledger.accounts
+                        .firstOrNull { it.account.kind == "SAVINGS" && it.account.id != account }
+                        ?.account
+                        ?.id
+                else null)
                 ?: data.ledger.accounts.firstOrNull { it.account.id != account }?.account?.id
                 ?: ""
         )
     }
     // A transfer into an account a goal names counts towards that goal, so it starts chosen. This
     // is what makes a pardna feed a goal: each throw moves protected money the goal is tracking.
-    var goal by
-        rememberSaveable {
-            mutableStateOf(
-                data.ledger.goals
-                    .firstOrNull { it.goal.accountId != null && it.goal.accountId == destination }
-                    ?.goal
-                    ?.id
-                    .orEmpty()
-            )
-        }
+    var goal by rememberSaveable {
+        mutableStateOf(
+            data.ledger.goals
+                .firstOrNull { it.goal.accountId != null && it.goal.accountId == destination }
+                ?.goal
+                ?.id
+                .orEmpty()
+        )
+    }
     var refund by rememberSaveable { mutableStateOf("") }
     var splits by rememberSaveable { mutableStateOf("") }
+    var settleRemainder by rememberSaveable { mutableStateOf(false) }
     val originalFields = rememberSaveable {
         listOf(
             kind,
@@ -125,9 +143,9 @@ internal fun TransactionForm(
             )
         }
     val categories =
-        (defaultCategories + data.splits.map { it.category })
-            .distinct()
-            .map { IdentityOption(it, it) }
+        (defaultCategories + data.splits.map { it.category }).distinct().map {
+            IdentityOption(it, it)
+        }
 
     var categoryChosen by rememberSaveable {
         mutableStateOf(!initialDraft?.category.isNullOrBlank())
@@ -217,6 +235,7 @@ internal fun TransactionForm(
                         goal.takeIf { kind == "TRANSFER" && it.isNotBlank() },
                         refund.takeIf { kind == "REFUND" && it.isNotBlank() },
                         pieces,
+                        settleRemainder = settleRemainder,
                     )
                 )
             }
@@ -256,6 +275,13 @@ internal fun TransactionForm(
             }
         MoneyEntrySection("Amount and date") {
             MoneyField("Amount (J$)", amount, prominent = true) { amount = it }
+            if (variableAmount && remaining != null)
+                Text(
+                    "This one changes each time. ${Money.format(remaining)} was reserved for it; " +
+                        "enter what you actually paid.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             Field("Date (YYYY-MM-DD)", date) { date = it }
         }
         MoneyEntrySection(if (kind == "TRANSFER") "Move between accounts" else "Account") {
@@ -352,6 +378,26 @@ internal fun TransactionForm(
                     )
                 }
             }
+        if (commitment != null && remaining != null) {
+            val paid = runCatching { Money.positive(amount) }.getOrNull()
+            if (paid != null && paid < remaining)
+                MoneyEntrySection("It came to less than reserved") {
+                    Tick("This is the whole payment", settleRemainder) { settleRemainder = it }
+                    Text(
+                        if (settleRemainder)
+                            "This payment closes at ${Money.format(paid)} and nothing stays reserved."
+                        else
+                            "${Money.format(remaining - paid)} stays reserved for the rest of this payment.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            if (paid != null && paid > remaining)
+                Text(
+                    "${Money.format(paid - remaining)} more than was reserved. The reservation is " +
+                        "released and the extra is recorded as ordinary spending, counted once.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+        }
         if (commitment != null)
             Text(
                 if (plannedDestination != null)

@@ -86,6 +86,8 @@ internal fun RecurringEditorContent(
     var notes by rememberSaveable { mutableStateOf(existing?.notes ?: "") }
     var customDays by rememberSaveable { mutableStateOf((existing?.customDays ?: 1).toString()) }
     var account by rememberSaveable { mutableStateOf(existing?.accountId ?: scope ?: "") }
+    var liability by rememberSaveable { mutableStateOf(existing?.liabilityAccountId ?: "") }
+    var variableAmount by rememberSaveable { mutableStateOf(existing?.variableAmount == true) }
     var matchChoice by rememberSaveable { mutableStateOf<String?>(null) }
     val parsed = runCatching { Money.positive(amount) }.getOrNull()
     val days = customDays.toIntOrNull() ?: 0
@@ -137,7 +139,8 @@ internal fun RecurringEditorContent(
                         dueTime = dueTime,
                         // What links this series to a plan is not edited here, so it is carried
                         // through rather than cleared.
-                        liabilityAccountId = existing?.liabilityAccountId,
+                        variableAmount = variableAmount,
+                        liabilityAccountId = liability.ifBlank { null },
                         endDate = existing?.endDate,
                     ),
                     match?.id?.takeIf { matchChoice == it },
@@ -225,6 +228,27 @@ internal fun RecurringEditorContent(
             ) {
                 account = it
             }
+            val liabilities =
+                data.ledger.accounts.filter { isLiabilityKind(it.account.kind) }
+            if (liabilities.isNotEmpty()) {
+                DropdownField(
+                    "Pays down",
+                    liability,
+                    mapOf("" to "Nothing · ordinary spending") +
+                        liabilities.associate { it.account.id to it.account.name },
+                ) {
+                    liability = it
+                }
+                PlanMuted(
+                    "Naming a loan or card makes each payment split between its interest and the " +
+                        "debt, and reduce the balance."
+                )
+            }
+            Tick("The amount changes each time", variableAmount) { variableAmount = it }
+            PlanMuted(
+                "For a payment that is never quite the same, such as a loan or a metered bill. " +
+                    "The amount above is only what to plan for."
+            )
             if (parsed != null && (frequency != "CUSTOM" || days > 0)) {
                 val annual = IncomeEstimate.annual(parsed, frequency, days.coerceAtLeast(1))
                 HomePanel {

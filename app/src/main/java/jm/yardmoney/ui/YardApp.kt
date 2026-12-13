@@ -16,12 +16,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,6 +103,7 @@ private fun MainPages(
     var form by rememberSaveable { mutableStateOf<String?>(null) }
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
     var payCommitId by rememberSaveable { mutableStateOf<String?>(null) }
+    var payLiabilityId by rememberSaveable { mutableStateOf<String?>(null) }
     var quickDraftValues by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var quickAdd by rememberSaveable { mutableStateOf(false) }
     val quickAddState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -292,17 +291,48 @@ private fun MainPages(
                                     return
                                 }
                                 quickDraftValues = null
+                                // A payment against something with a balance behind it is split
+                                // between its interest and the debt, so it gets its own sheet.
+                                val liability =
+                                    paymentDestinationAccountId(latestData, commitment)?.let { id ->
+                                        latestData.ledger.accounts.firstOrNull {
+                                            it.account.id == id && isLiabilityKind(it.account.kind)
+                                        }
+                                    }
+                                if (liability != null) {
+                                    payLiabilityId = liability.account.id
+                                    form = "payLiability"
+                                    return
+                                }
+                                payLiabilityId = null
                                 txKind = if (commitment.kind == "SAVINGS") "TRANSFER" else "EXPENSE"
                                 form = "transaction"
+                            }
+                            // Paying a loan or card with nothing reserved for it.
+                            route.startsWith("payLiability:") -> {
+                                cashOut = false
+                                payCommitId = null
+                                quickDraftValues = null
+                                val accountId = route.substringAfter(':')
+                                if (
+                                    latestData.ledger.accounts.none {
+                                        it.account.id == accountId &&
+                                            isLiabilityKind(it.account.kind)
+                                    }
+                                ) {
+                                    form = "missingRecord"
+                                    return
+                                }
+                                payLiabilityId = accountId
+                                form = "payLiability"
                             }
                             // Taking a hand: money leaves the pardna for an account you spend from.
                             route.startsWith("pardnaDraw:") -> {
                                 val accountId = route.substringAfter(':')
                                 val plan =
-                                    latestData.accountTypes
-                                        .pardna(accountId)
-                                        ?.plan()
-                                        ?.takeIf { runCatching { PardnaMath.validate(it) }.isSuccess }
+                                    latestData.accountTypes.pardna(accountId)?.plan()?.takeIf {
+                                        runCatching { PardnaMath.validate(it) }.isSuccess
+                                    }
                                 if (plan == null) {
                                     form = "missingRecord"
                                     return
@@ -326,10 +356,31 @@ private fun MainPages(
                                 payCommitId = null
                                 cashOut = false
                                 txKind = "TRANSFER"
-                                val source = latestData.ledger.accounts.firstOrNull { it.account.id == scope && it.account.kind != "SAVINGS" }
-                                    ?: latestData.ledger.accounts.firstOrNull { it.account.kind != "SAVINGS" }
-                                quickDraftValues = QuickAddDraft(Money.input(route.substringAfter(':').toLong()), "Move to savings", "Savings", "SAVINGS", source?.account?.id.orEmpty(), today.toString()).savedValues()
-                                form = if(latestData.ledger.accounts.none { it.account.kind == "SAVINGS" }) "account" else "transaction"
+                                val source =
+                                    latestData.ledger.accounts.firstOrNull {
+                                        it.account.id == scope && it.account.kind != "SAVINGS"
+                                    }
+                                        ?: latestData.ledger.accounts.firstOrNull {
+                                            it.account.kind != "SAVINGS"
+                                        }
+                                quickDraftValues =
+                                    QuickAddDraft(
+                                            Money.input(route.substringAfter(':').toLong()),
+                                            "Move to savings",
+                                            "Savings",
+                                            "SAVINGS",
+                                            source?.account?.id.orEmpty(),
+                                            today.toString(),
+                                        )
+                                        .savedValues()
+                                form =
+                                    if (
+                                        latestData.ledger.accounts.none {
+                                            it.account.kind == "SAVINGS"
+                                        }
+                                    )
+                                        "account"
+                                    else "transaction"
                             }
                             route == "plan" -> tab = "Plan"
                             route in setOf("Insights", "Shop", "Search") -> tab = route
@@ -396,11 +447,17 @@ private fun MainPages(
                             "Home" -> DashboardPage(view, model.repo.today, scope, ::openPage)
                             "Activity" ->
                                 ActivityPage(view, model.repo.today, ::openPage) { draftId = it }
-                            "Plan" -> key(planJump) {
-                                PlanPage(view, model.repo.today, scope, ::openPage, planTab) { gross, frequency, actual ->
-                                    model.act { model.repo.saveIncome(gross, frequency, actual) }
+                            "Plan" ->
+                                key(planJump) {
+                                    PlanPage(view, model.repo.today, scope, ::openPage, planTab) {
+                                        gross,
+                                        frequency,
+                                        actual ->
+                                        model.act {
+                                            model.repo.saveIncome(gross, frequency, actual)
+                                        }
+                                    }
                                 }
-                            }
                             "Accounts" ->
                                 AccountsPage(
                                     view,
@@ -565,6 +622,26 @@ private fun MainPages(
                     initialAccountId = scope,
                 )
             }
+    if (form == "payLiability") {
+        val liability =
+            data.ledger.accounts.firstOrNull {
+                it.account.id == payLiabilityId && isLiabilityKind(it.account.kind)
+            }
+        val payable = data.ledger.commitments.find { it.commitment.id == payCommitId }?.commitment
+        // A cancelled bill or a deleted account must not re-open as an unrelated payment.
+        if (liability == null || (payCommitId != null && payable == null))
+            MissingRecordNotice {
+                form = null
+                payCommitId = null
+                payLiabilityId = null
+            }
+        else
+            LiabilityPaymentSheet(model, data, liability, payable, busy, scope) {
+                form = null
+                payCommitId = null
+                payLiabilityId = null
+            }
+    }
     if (form == "transaction") {
         val payable = data.ledger.commitments.find { it.commitment.id == payCommitId }?.commitment
         // A cancelled bill must not re-open as an unrelated expense after state restoration.
@@ -604,8 +681,8 @@ private fun MainPages(
             }
     }
     MainForms(model, data, scope, busy, form) {
-        if(it == "planIncome" || it == "planRecurring") {
-            planTab = if(it == "planIncome") "Income" else "Recurring"
+        if (it == "planIncome" || it == "planRecurring") {
+            planTab = if (it == "planIncome") "Income" else "Recurring"
             planJump++
             tab = "Plan"
             form = null

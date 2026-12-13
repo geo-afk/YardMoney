@@ -332,7 +332,9 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 )
                 check("SELECT id FROM settlements WHERE amountMinor<=0", "Invalid payment.")
                 check(
-                    "SELECT s.id FROM settlements s JOIN transactions t ON t.id=s.transactionId JOIN commitments c ON c.id=s.commitmentId WHERE s.amountMinor>t.amountMinor OR t.kind NOT IN ('EXPENSE','TRANSFER') OR (c.kind IN ('BILL','DEBT') AND t.kind<>'EXPENSE') OR (c.kind='SAVINGS' AND t.kind<>'TRANSFER')",
+                    // A debt payment may be either leg: the interest as spending, the principal as
+                    // a movement into the account that holds the debt.
+                    "SELECT s.id FROM settlements s JOIN transactions t ON t.id=s.transactionId JOIN commitments c ON c.id=s.commitmentId WHERE s.amountMinor>t.amountMinor OR t.kind NOT IN ('EXPENSE','TRANSFER') OR (c.kind='BILL' AND t.kind<>'EXPENSE') OR (c.kind='SAVINGS' AND t.kind<>'TRANSFER')",
                     "Invalid linked payment.",
                 )
                 check(

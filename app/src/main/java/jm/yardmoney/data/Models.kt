@@ -51,6 +51,12 @@ data class TransactionInput(
     val goalId: String? = null,
     val refundOfId: String? = null,
     val splits: List<Pair<String, Long>> = emptyList(),
+    /**
+     * For a payment against a commitment that comes to less than was reserved: close that
+     * occurrence at what was actually paid, instead of leaving the rest reserved. Use it when the
+     * bill simply came to less, not when part of it is still to pay.
+     */
+    val settleRemainder: Boolean = false,
 )
 
 data class ConfirmedItem(
