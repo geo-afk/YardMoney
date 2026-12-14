@@ -173,6 +173,11 @@ class FinanceRepository(private val db: YardDatabase) {
         mapping: StatementMapping,
         rows: List<StatementRow>,
         allowDuplicates: Boolean = false,
+        /**
+         * Whether this mapping becomes the account's remembered one. A scanned statement writes
+         * its own columns, so remembering them would mis-map the next CSV for that account.
+         */
+        rememberMapping: Boolean = true,
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): Int = db.withTransaction {
         StatementCsv.validateMapping(mapping)
@@ -205,7 +210,7 @@ class FinanceRepository(private val db: YardDatabase) {
                 .toMutableSet()
         val rules = dao.readCategoryRules().map { it.suggestion() }
         dao.insert(ImportBatch(batchId, accountId, System.currentTimeMillis(), rows.size))
-        dao.put(mapping.persisted(accountId))
+        if (rememberMapping) dao.put(mapping.persisted(accountId))
         var count = 0
         rows.forEachIndexed { index, row ->
             val date = requireNotNull(row.date)

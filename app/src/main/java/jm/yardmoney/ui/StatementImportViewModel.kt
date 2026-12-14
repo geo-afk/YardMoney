@@ -19,9 +19,15 @@ internal class StatementImportViewModel : ViewModel() {
     var batch by mutableStateOf<String?>(null)
     var imported by mutableIntStateOf(0)
     var progress by mutableStateOf(0 to 0)
+    /** What a scanned page's running balance came to, when this import came from a scan. */
+    var balance by mutableStateOf<BalanceCheck?>(null)
+    var scanNotes by mutableStateOf<List<String>>(emptyList())
+    /** How an ambiguous numeric date on a scanned page is read. */
+    var dayFirst by mutableStateOf(true)
     fun clear() {
         document = null; sourceUri = null; account = ""; mapping = StatementMapping()
         stage = "mapping"; rows = emptyList(); selected = emptySet(); loading = false
         notice = null; allowDuplicates = false; batch = null; imported = 0; progress = 0 to 0
+        balance = null; scanNotes = emptyList(); dayFirst = true
     }
 }
