@@ -43,67 +43,118 @@ abstract class YardDatabase : RoomDatabase() {
 
     companion object {
         /**
+         * Every migration, in order, as the one list the app and its tests both open the database
+         * with. Keeping it here is the point: a list copied into each test goes stale the moment a
+         * schema step is added, and the database then refuses to open on exactly the upgrade the
+         * test existed to cover.
+         */
+        val MIGRATIONS
+            get() =
+                arrayOf(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                )
+
+        /** The migrations needed to come from [from] up to the current schema. */
+        fun migrationsFrom(from: Int) = MIGRATIONS.drop(from - 1).toTypedArray()
+
+        /**
          * A recurring payment may now finish. A pardna runs for one round per hand and then ends,
          * so its series needs a last date; existing payments have none and run on as before.
          */
-        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE bill_templates ADD COLUMN endDate TEXT")
+        val MIGRATION_8_9 =
+            object : androidx.room.migration.Migration(8, 9) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE bill_templates ADD COLUMN endDate TEXT")
+                }
             }
-        }
 
         /**
-         * Account types that carry behaviour: their terms hang off the account and cascade with
-         * it. Existing accounts, goals and recurring payments keep every record they had; the new
+         * Account types that carry behaviour: their terms hang off the account and cascade with it.
+         * Existing accounts, goals and recurring payments keep every record they had; the new
          * columns start empty or at the value they had before they could be set.
          */
-        val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `account_credit` (`accountId` TEXT NOT NULL, `issuer` TEXT NOT NULL, `creditLimitMinor` INTEGER NOT NULL, `statementDay` INTEGER NOT NULL, `paymentDueDay` INTEGER NOT NULL, `aprBp` INTEGER NOT NULL, `minimumBp` INTEGER NOT NULL, `minimumFloorMinor` INTEGER NOT NULL, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `account_loan` (`accountId` TEXT NOT NULL, `lender` TEXT NOT NULL, `principalMinor` INTEGER NOT NULL, `annualRateBp` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `termPayments` INTEGER NOT NULL, `instalmentMinor` INTEGER NOT NULL, `firstPaymentDate` TEXT NOT NULL, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `pardna_plans` (`accountId` TEXT NOT NULL, `banker` TEXT NOT NULL, `handMinor` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `customDays` INTEGER NOT NULL, `startDate` TEXT NOT NULL, `hands` INTEGER NOT NULL, `handsHeld` INTEGER NOT NULL, `drawPositions` TEXT NOT NULL, `bankerTakesHand` INTEGER NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `holdings` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `reference` TEXT NOT NULL, `units` TEXT NOT NULL, `costMinor` INTEGER NOT NULL, `valueMinor` INTEGER NOT NULL, `valueDate` TEXT NOT NULL, `faceValueMinor` INTEGER, `couponRateBp` INTEGER, `couponFrequency` TEXT, `firstCouponDate` TEXT, `maturityDate` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_holdings_accountId` ON `holdings` (`accountId`)")
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `insurance_policies` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, `insurer` TEXT NOT NULL, `policyNumber` TEXT NOT NULL, `policyType` TEXT NOT NULL, `premiumMinor` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `customDays` INTEGER NOT NULL, `nextDueDate` TEXT, `renewalDate` TEXT, `coverageMinor` INTEGER NOT NULL, `graceDays` INTEGER NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_insurance_policies_accountId` ON `insurance_policies` (`accountId`)")
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `goal_items` (`id` TEXT NOT NULL, `goalId` TEXT NOT NULL, `name` TEXT NOT NULL, `quantity` TEXT NOT NULL, `estimateMinor` INTEGER NOT NULL, `productKey` TEXT, `purchased` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`goalId`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS `index_goal_items_goalId` ON `goal_items` (`goalId`)")
-                db.execSQL("ALTER TABLE accounts ADD COLUMN targetMinor INTEGER")
-                db.execSQL("ALTER TABLE goals ADD COLUMN kind TEXT NOT NULL DEFAULT 'GENERAL'")
-                db.execSQL("ALTER TABLE goals ADD COLUMN targetDate TEXT")
-                db.execSQL("ALTER TABLE goals ADD COLUMN accountId TEXT")
-                db.execSQL("ALTER TABLE bill_templates ADD COLUMN variableAmount INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE bill_templates ADD COLUMN liabilityAccountId TEXT")
-            }
-        }
-
-        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS recurring_groups (name TEXT NOT NULL, PRIMARY KEY(name))")
-                db.execSQL("ALTER TABLE profile ADD COLUMN grossMinor INTEGER")
-                db.execSQL("ALTER TABLE profile ADD COLUMN incomeFrequency TEXT NOT NULL DEFAULT 'MONTHLY'")
-                db.execSQL("ALTER TABLE profile ADD COLUMN actualNetMinor INTEGER")
-                db.execSQL("ALTER TABLE profile ADD COLUMN spendingPeriod TEXT NOT NULL DEFAULT 'MONTHLY'")
-                listOf("bucket" to "NEEDS", "category" to "Other", "groupName" to "Other", "notes" to "").forEach { (column, value) ->
-                    db.execSQL("ALTER TABLE bill_templates ADD COLUMN $column TEXT NOT NULL DEFAULT '$value'")
+        val MIGRATION_7_8 =
+            object : androidx.room.migration.Migration(7, 8) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `account_credit` (`accountId` TEXT NOT NULL, `issuer` TEXT NOT NULL, `creditLimitMinor` INTEGER NOT NULL, `statementDay` INTEGER NOT NULL, `paymentDueDay` INTEGER NOT NULL, `aprBp` INTEGER NOT NULL, `minimumBp` INTEGER NOT NULL, `minimumFloorMinor` INTEGER NOT NULL, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `account_loan` (`accountId` TEXT NOT NULL, `lender` TEXT NOT NULL, `principalMinor` INTEGER NOT NULL, `annualRateBp` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `termPayments` INTEGER NOT NULL, `instalmentMinor` INTEGER NOT NULL, `firstPaymentDate` TEXT NOT NULL, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `pardna_plans` (`accountId` TEXT NOT NULL, `banker` TEXT NOT NULL, `handMinor` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `customDays` INTEGER NOT NULL, `startDate` TEXT NOT NULL, `hands` INTEGER NOT NULL, `handsHeld` INTEGER NOT NULL, `drawPositions` TEXT NOT NULL, `bankerTakesHand` INTEGER NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `holdings` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `reference` TEXT NOT NULL, `units` TEXT NOT NULL, `costMinor` INTEGER NOT NULL, `valueMinor` INTEGER NOT NULL, `valueDate` TEXT NOT NULL, `faceValueMinor` INTEGER, `couponRateBp` INTEGER, `couponFrequency` TEXT, `firstCouponDate` TEXT, `maturityDate` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_holdings_accountId` ON `holdings` (`accountId`)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `insurance_policies` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, `insurer` TEXT NOT NULL, `policyNumber` TEXT NOT NULL, `policyType` TEXT NOT NULL, `premiumMinor` INTEGER NOT NULL, `frequency` TEXT NOT NULL, `customDays` INTEGER NOT NULL, `nextDueDate` TEXT, `renewalDate` TEXT, `coverageMinor` INTEGER NOT NULL, `graceDays` INTEGER NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_insurance_policies_accountId` ON `insurance_policies` (`accountId`)"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `goal_items` (`id` TEXT NOT NULL, `goalId` TEXT NOT NULL, `name` TEXT NOT NULL, `quantity` TEXT NOT NULL, `estimateMinor` INTEGER NOT NULL, `productKey` TEXT, `purchased` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`goalId`) REFERENCES `goals`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_goal_items_goalId` ON `goal_items` (`goalId`)"
+                    )
+                    db.execSQL("ALTER TABLE accounts ADD COLUMN targetMinor INTEGER")
+                    db.execSQL("ALTER TABLE goals ADD COLUMN kind TEXT NOT NULL DEFAULT 'GENERAL'")
+                    db.execSQL("ALTER TABLE goals ADD COLUMN targetDate TEXT")
+                    db.execSQL("ALTER TABLE goals ADD COLUMN accountId TEXT")
+                    db.execSQL(
+                        "ALTER TABLE bill_templates ADD COLUMN variableAmount INTEGER NOT NULL DEFAULT 0"
+                    )
+                    db.execSQL("ALTER TABLE bill_templates ADD COLUMN liabilityAccountId TEXT")
                 }
-                db.execSQL("UPDATE bill_templates SET bucket='SAVINGS' WHERE kind='SAVINGS'")
-                db.execSQL("ALTER TABLE bill_templates ADD COLUMN customDays INTEGER NOT NULL DEFAULT 1")
-                db.execSQL("ALTER TABLE bill_templates ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
             }
-        }
+
+        val MIGRATION_6_7 =
+            object : androidx.room.migration.Migration(6, 7) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS recurring_groups (name TEXT NOT NULL, PRIMARY KEY(name))"
+                    )
+                    db.execSQL("ALTER TABLE profile ADD COLUMN grossMinor INTEGER")
+                    db.execSQL(
+                        "ALTER TABLE profile ADD COLUMN incomeFrequency TEXT NOT NULL DEFAULT 'MONTHLY'"
+                    )
+                    db.execSQL("ALTER TABLE profile ADD COLUMN actualNetMinor INTEGER")
+                    db.execSQL(
+                        "ALTER TABLE profile ADD COLUMN spendingPeriod TEXT NOT NULL DEFAULT 'MONTHLY'"
+                    )
+                    listOf(
+                            "bucket" to "NEEDS",
+                            "category" to "Other",
+                            "groupName" to "Other",
+                            "notes" to "",
+                        )
+                        .forEach { (column, value) ->
+                            db.execSQL(
+                                "ALTER TABLE bill_templates ADD COLUMN $column TEXT NOT NULL DEFAULT '$value'"
+                            )
+                        }
+                    db.execSQL("UPDATE bill_templates SET bucket='SAVINGS' WHERE kind='SAVINGS'")
+                    db.execSQL(
+                        "ALTER TABLE bill_templates ADD COLUMN customDays INTEGER NOT NULL DEFAULT 1"
+                    )
+                    db.execSQL(
+                        "ALTER TABLE bill_templates ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+            }
 
         val MIGRATION_5_6 =
             object : androidx.room.migration.Migration(5, 6) {

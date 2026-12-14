@@ -203,7 +203,9 @@ class ThemeUiTest {
             assertTrue(opened)
             opened = false
         }
-        compose.onNodeWithText("Included in safe to spend").performScrollTo().assertIsDisplayed()
+        // An account tile now says what its own kind's balance means, in the same words the
+        // account's own settings use.
+        compose.onNodeWithText("Counts towards safe to spend").performScrollTo().assertIsDisplayed()
         compose
             .onNodeWithText("Household and everyday spending account")
             .performScrollTo()

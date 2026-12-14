@@ -106,11 +106,14 @@ private fun ActivityRangeControls(
 @Composable
 private fun ActivityHeadline(model: ActivityChartModel, large: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(if (large) 8.dp else 4.dp)) {
-        Text(
-            model.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        // Only full screen, where the tabs that name the record type are in a different card.
+        // Inline they sit directly above this, and naming it again just said it twice.
+        if (large)
+            Text(
+                model.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         Text(
             Money.format(model.totalMinor),
             fontSize = if (large) 52.sp else 44.sp,

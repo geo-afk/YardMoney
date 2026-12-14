@@ -415,7 +415,6 @@ private fun PlanOverview(
             val outlook = remember(data, today, goal.goal.id) { goalOutlook(data, goal, today) }
             GoalProgressCard(outlook, open = open)
         }
-        PlanAction("Create a savings goal") { open("goal") }
     }
     HomePanel {
         // Stacked rather than side by side, so the amount never wraps mid-word at large text sizes.

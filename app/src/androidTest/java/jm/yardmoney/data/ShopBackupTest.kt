@@ -84,10 +84,28 @@ class ShopBackupTest {
                 } finally {
                     clear.fill(0)
                 }
-            assertEquals(7, json.getInt("version"))
+            assertEquals(9, json.getInt("version"))
             assertEquals(0, json.getJSONObject("images").length())
             json.put("version", 2)
             json.remove("recurring_groups")
+            listOf("account_credit", "account_loan", "pardna_plans", "holdings",
+                "insurance_policies", "goal_items")
+                .forEach { json.remove(it) }
+            json.getJSONArray("accounts").let { rows ->
+                for (i in 0 until rows.length()) rows.getJSONObject(i).remove("targetMinor")
+            }
+            json.getJSONArray("goals").let { rows ->
+                for (i in 0 until rows.length())
+                    listOf("kind", "targetDate", "accountId").forEach {
+                        rows.getJSONObject(i).remove(it)
+                    }
+            }
+            json.getJSONArray("bill_templates").let { rows ->
+                for (i in 0 until rows.length())
+                    listOf("variableAmount", "liabilityAccountId", "endDate").forEach {
+                        rows.getJSONObject(i).remove(it)
+                    }
+            }
             json.getJSONArray("profile").let { rows -> for(i in 0 until rows.length()) listOf("grossMinor", "actualNetMinor", "incomeFrequency", "spendingPeriod").forEach { rows.getJSONObject(i).remove(it) } }
             json.getJSONArray("bill_templates").let { rows -> for(i in 0 until rows.length()) listOf("bucket", "category", "groupName", "notes", "customDays", "deleted").forEach { rows.getJSONObject(i).remove(it) } }
             listOf("commitments", "bill_templates").forEach { table ->

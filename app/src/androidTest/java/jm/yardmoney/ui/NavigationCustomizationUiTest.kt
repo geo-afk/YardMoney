@@ -165,7 +165,8 @@ class NavigationCustomizationUiTest {
                     }
                 }
             }
-            compose.onNode(hasText("Insights") and isToggleable()).performScrollTo().performClick()
+            // Free a slot by dropping a default tab, then add the two this test wants.
+            compose.onNode(hasText("Shop") and isToggleable()).performScrollTo().performClick()
             compose
                 .onNode(hasText("Insights") and isToggleable())
                 .performScrollTo()

@@ -103,13 +103,15 @@ class EndToEndQualityTest {
         awaitText("This record is no longer available.")
         compose.onNodeWithText("OK").performClick()
         assertTrue(app.repository.dao.readTransactions().isEmpty())
-        // The default bottom bar: Shop is reached through More, not the bar.
-        for (destination in listOf("Activity", "Plan", "More", "Home")) {
+        // The default bottom bar holds destinations only; quick add is on Home's actions.
+        for (destination in listOf("Activity", "Plan", "Shop", "More", "Home")) {
             compose.onNodeWithContentDescription(destination).performClick().assertIsSelected()
         }
         // Pages left out of the bar are one tap away on More.
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Shop").performScrollTo().performClick()
+        compose.onNodeWithText("Insights").performScrollTo().performClick()
+        awaitText("This pay period")
+        compose.onNodeWithContentDescription("Shop").performClick()
         awaitText("New shopping list")
         compose.onNodeWithContentDescription("Account details").performClick()
         compose.onNodeWithText("Add account").performScrollTo().performClick()

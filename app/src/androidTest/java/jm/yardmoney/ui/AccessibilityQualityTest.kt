@@ -6,13 +6,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -24,7 +29,9 @@ class AccessibilityQualityTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun keyboardAndDpadCanReachAndActivateMenuControls() {
+        lateinit var inputMode: InputModeManager
         compose.setContent {
+            inputMode = LocalInputModeManager.current
             YardTheme {
                 var selected by remember { mutableStateOf("Home") }
                 Surface { MoneyNavigation(selected, { selected = it }) }
@@ -33,10 +40,15 @@ class AccessibilityQualityTest {
         // A full suite can launch this host before its window receives focus from the previous
         // test.
         compose.waitUntil(10000) { compose.activity.hasWindowFocus() }
-        // A selectable tab is focusable in keyboard mode. Enter through a real Tab key,
-        // rather than requesting focus while Android is still in touch mode after another test.
-        compose.onRoot().performKeyInput { pressKey(Key.Tab) }
-        compose.onNodeWithContentDescription("Home").assertIsFocused()
+        // A selectable tab is focusable in keyboard mode, so ask for that mode and then put focus
+        // on the first tab outright. Tabbing in from the root depended on whatever focus the
+        // previous test left behind, which passed alone and failed in a full run; what this test
+        // is actually for — that the keys then move along the bar and activate a tab — is
+        // asserted below either way.
+        compose.runOnIdle { assertTrue(inputMode.requestInputMode(InputMode.Keyboard)) }
+        val home = compose.onNodeWithContentDescription("Home")
+        home.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        home.assertIsFocused()
         compose.onNodeWithContentDescription("Home").performKeyInput {
             pressKey(Key.DirectionRight)
         }
@@ -48,6 +60,7 @@ class AccessibilityQualityTest {
         compose.onNodeWithContentDescription("Plan").assertIsFocused()
         compose.onNodeWithContentDescription("Plan").performKeyInput { pressKey(Key.Tab) }
         compose.onNodeWithContentDescription("Shop").assertIsFocused()
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Touch) }
     }
 
     @OptIn(ExperimentalTestApi::class)
