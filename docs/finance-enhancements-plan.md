@@ -63,7 +63,7 @@ Column additions:
 
 Room schema 7 → 8 with one reviewed, non-destructive migration and an updated exported schema.
 Portable backup format 7 → 8; restore keeps accepting 1–7 by supplying empty arrays for the new
-tables. `clearAllTables`, "Delete local records" and account deletion all need the new tables in
+tables. (A second step, 8 → 9, was needed once the pardna work started: see the note at the end.) `clearAllTables`, "Delete local records" and account deletion all need the new tables in
 their blast radius; `deleteAccount` removes the account's sidecar row.
 
 Reads join the existing snapshot: one more conflated invalidation flow for the type tables, combined
@@ -249,3 +249,24 @@ Jamaican insurance: [ICWI grace period](https://icwi.com/jamaica/2014/11/28/do-i
 Credit card tracking: [Quicken Simplifi credit card details](https://support.simplifi.quicken.com/en/articles/14624970-using-credit-card-details).
 Statement extraction: [deterministic PDF statement extraction and running-balance verification](https://dev.to/jasonguo/deterministic-pdf-bank-statement-extraction-and-running-balance-verification-in-typescript-30ne).
 Receipt parsing: [CORE / ReceiptSense post-OCR parsing dataset](https://arxiv.org/html/2406.04493v2).
+
+## What changed while this was built
+
+Two things came out differently from the plan above, both recorded here because the reasoning
+matters more than the plan did.
+
+**A recurring payment needed to be able to finish.** The plan said every type-specific scheduled
+payment becomes a `BillTemplate`, and that held — but a pardna runs for one round per hand and then
+ends, and a series had no end date, so its throws would have gone on for ever. Schema 9 adds one:
+a series with a last date stops there, and every payment made before this keeps no end date and
+runs on as it always has. A loan's term and a policy's cover can use the same field later.
+
+**The rate a goal is fed at is measured over the stretch it was fed.** The first version divided
+everything paid in by the periods since the first payment, which counted a period nothing had gone
+into yet and overstated the rate by half. It now divides by the periods from the first payment to
+the last, that first one counted. A skipped period lowers the rate, which is right; a gap since the
+last payment does not, because the stretch saved over is what is being measured.
+
+One invariant was deliberately relaxed, and the reason is in
+[Financial and receipt rules](../README.md#financial-and-receipt-rules): a debt payment may settle
+its reservation from either leg, because it genuinely is both an expense and a movement.

@@ -56,16 +56,19 @@ This pilot is a manual financial tracker. It does not connect to banks, move mon
 | --- | --- |
 | Home | Review safe-to-spend guidance, daily guidance, upcoming commitments and your allocation chart |
 | Activity | Switch record types and date ranges to explore a column chart and matching list; record income, expenses, transfers, refunds and adjustments |
-| Plan | Customize category percentages, review allocation donuts and category activity, manage bills and savings goals |
+| Plan | Customize category percentages, review allocation donuts and category activity, manage bills and savings goals, and save for specific things with a target date and a projected arrival |
 | Shop | Build checklists, use recorded product observations and manual estimates, and review price coverage and affordability |
 | Price guide | Compare a dated CAC grocery sample, preview/import price CSVs, and optionally look up barcode product details with an offline cache |
-| More | Edit your profile and pay details, manage every account setting (name, type, opening balance, spendable, delete), and expand grouped settings for appearance, insights, reminders, security and data controls |
+| Accounts | Group every account by what it is — everyday money, money set aside, what you owe, what is invested, cover — with what you hold less what you owe |
+| Account types | Give an account the behaviour its type implies: a credit card's limit, dates and interest; a loan's rate, instalment and payoff date; a pardna's banker, hand and draw order; an emergency fund's target; investment and bond holdings; insurance policies, premiums and renewals |
+| More | Edit your profile and pay details, manage every account setting (name, type, opening balance, spendable, target, delete), and expand grouped settings for appearance, insights, reminders, security and data controls |
 | Receipts | Capture or import images, adjust crop/perspective, run bundled OCR, review extracted items and reconcile totals |
 | Reports | Search local records, review merchant/category/monthly summaries, compare date periods and export CSV |
 | Appearance | Choose light, dark, AMOLED or system modes; dynamic colors or custom accents; corners, spacing and motion |
-| Quick Add | Parse a smart line, edit suggested fields, reuse recent expenses and manage merchant category rules |
+| Quick Add | Parse a smart line, edit suggested fields, reuse recent expenses and manage merchant category rules; reached from Home's actions and from **More → Navigation** |
 | Share and paste | Review shared alert text, crop shared photos or paste alert text explicitly; app lock protects incoming content |
-| Statement import | Map CSV columns and dates, review rows, skip duplicates, import selected records and undo a batch |
+| Statement import | Map CSV columns and dates, or scan a PDF or photographed statement whose running balance settles each amount's direction and checks the rows; review rows, skip duplicates, import selected records and undo a batch |
+| Charts | Choose bars, a line, a filled area or ranked totals for each charted section, independently |
 | Security | Encrypted database, saved receipt previews, optional device authentication, photo-free password-encrypted backups and local deletion |
 
 ### Interface details
@@ -74,7 +77,9 @@ The app uses Material calendar date selection, dollar prefixes and grouped curre
 
 The money-entry form scrolls independently of its sheet. Returning to the top keeps it open; a new deliberate downward pull at the top closes it. The fixed Save action remains reachable with the keyboard open.
 
-Main navigation follows the selected motion preference: Calm, Slide, Expressive or Off. Corner preferences are Square, Soft and Rounded; spacing preferences are Compact and Comfortable. Wider windows use a scrollable navigation rail with the same saved shortcuts. Choose up to four shortcuts in **More → Navigation**. More remains available for settings and navigation customization. Use the up/down arrows beside selected tabs to save their order, including the position of More; the bottom bar and landscape rail use that same order. **Insights** and **Search** are independent destinations, available as shortcuts rather than inside More.
+Main navigation follows the selected motion preference: Calm, Slide, Expressive or Off. Corner preferences are Square, Soft and Rounded; spacing preferences are Compact and Comfortable. Wider windows use a scrollable navigation rail with the same saved shortcuts. Choose your shortcuts in **More → Navigation**. More remains available for settings and navigation customization. Use the up/down arrows beside selected tabs to save their order, including the position of More; the bottom bar and landscape rail use that same order. **Insights**, **Search** and **Accounts** are independent destinations, available as shortcuts rather than inside More.
+
+The bar holds destinations only. Quick Add is the first of Home's actions and is also in **More → Navigation**; a bar saved with it still in the list simply drops it. In a section with its own tabs — Activity's record types, Plan's Overview, Income and Recurring — a firm sideways swipe moves between them in either direction, alongside the tabs. The tabs stay the control everything works through, so the bar and the content always agree, and anything that handles its own sideways gesture (the range chips, dragging across a chart to pick a bar) keeps working untouched.
 
 ### Reliability and responsiveness
 
@@ -415,12 +420,16 @@ The Android source is organized into smaller files:
 - `Models`, `ReceiptModels`, `UiModels`, `UiPreferences` and `ShopModels` hold data and UI types.
 - `QuickAddParser`, `CategoryRuleMatcher`, `AlertTextParser` and `StatementCsv` provide Android-free capture/import logic with JVM tests.
 - `QuickAddSheet`, `AlertCaptureSheet` and `StatementImportSheet` wire those suggestions to editable Compose forms; `StatementImportViewModel` retains in-memory review state.
-- `CategoryRuleModels` and `StatementImportModels` define the new Room data. Rule/import metadata reads have separate conflated invalidation flows combined into `FinanceSnapshot`.
+- `CategoryRuleModels`, `StatementImportModels` and `AccountTypeModels` define the newer Room data. Rule, import and account-type reads have separate conflated invalidation flows combined into `FinanceSnapshot`.
+- `Pardna`, `Lending`, `Investing`, `Policies`, `SavingsTargets` and `Schedules` hold the rules each account type implies, with no Android in them and JVM tests over each.
+- `AccountTypes`, `AccountTermsEditors`, `HoldingEditors` and `AccountDetail` present those types; `GoalEditors` and `GoalProgress` present savings goals and their projections.
+- `StatementText` reads a statement off a page into the same document a CSV produces; `StatementReader` renders a PDF or photograph and recognises it.
+- `ChartStyle` keeps each charted section's own choice of mark; `SectionSwipe` moves between a page's sections.
 - `Prefs` centralizes preference names, `JamaicaTime` supplies the Jamaica-time clock, and `UserMessages` maps failures to readable text.
 
-Application ID: `jm.yardmoney`. Current Room schema version: 6; portable backup format: 6, with restore support for formats 1–6. The root project and repository are named `YardMoney`; changing a folder name does not change the Android application ID.
+Application ID: `jm.yardmoney`. Current Room schema version: 9; portable backup format: 9, with restore support for formats 1–9. The root project and repository are named `YardMoney`; changing a folder name does not change the Android application ID.
 
-Navigation uses saveable Compose root destinations and dialogs. A `SaveableStateHolder` retains forms, the selected tab and supported scroll state across app lock/unlock. Back from another root tab returns to Home first, and the manifest opts in to predictive back. The implementation does not currently use Navigation Compose or Navigation 3. The five root destinations are Home, Activity, Plan, Shop and More. `MainActivity` uses `singleTop` and handles supported shares through `onNewIntent`; `LockSession` holds incoming intents until the unlocked app can process them.
+Navigation uses saveable Compose root destinations and dialogs. A `SaveableStateHolder` retains forms, the selected tab and supported scroll state across app lock/unlock. Back from another root tab returns to Home first, and the manifest opts in to predictive back. The implementation does not currently use Navigation Compose or Navigation 3. The root destinations are Home, Activity, Plan, Shop, More, Insights, Search and Accounts, of which five show in the bar at a time; Quick Add is a sheet reached from Home, not a destination. `MainActivity` uses `singleTop` and handles supported shares through `onNewIntent`; `LockSession` holds incoming intents until the unlocked app can process them.
 
 ## Financial and receipt rules
 
@@ -432,6 +441,22 @@ These invariants matter when contributing changes:
 - Record transfers as paired account movements; never count them as income or ordinary expense activity.
 - Use atomic database operations for related ledger changes and unique submission keys for retry safety.
 - Keep protected balances outside the spendable pool and avoid counting commitments twice.
+- An account whose type is money owed — a credit card, a loan — holds a negative balance while
+  something is owed, and is shown as an amount owed rather than as a negative figure. Its type adds
+  behaviour; it never introduces a second kind of money.
+- A payment against a reservation records what was actually paid. More than was reserved releases
+  only what was reserved, and the rest is ordinary spending, so nothing is counted twice. Less than
+  was reserved leaves the remainder reserved unless the payment is explicitly the whole of it.
+- A debt payment may settle its reservation from either leg, because it genuinely is both: the
+  interest is spending and the principal is a movement into the account holding the debt. Bill
+  payments stay spending and savings payments stay movements.
+- A pardna's throws are an ordinary recurring payment, so Plan, Home, the due badges and the bill
+  reminder cover them with no scheduling of their own. A throw is a transfer in, never spending.
+- An investment or bond holding is worth what its owner last entered, shown with the date they
+  entered it for. No price is ever fetched, and no projection stands in for one.
+- Read a scanned statement's direction from its running balance, never from its description, and
+  put a row whose balance does not move by its printed amount to the reviewer rather than importing
+  it. A scan's columns are not remembered as an account's mapping.
 - Do not credit typical pay automatically or confuse an opening balance with received income.
 - Preserve receipt review and reconciliation before ledger posting; maintain duplicate acknowledgement and existing-expense linking.
 - Treat price observations as historical evidence with branch/date/unit context, not guaranteed current retail prices.
