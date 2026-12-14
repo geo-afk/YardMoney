@@ -36,24 +36,48 @@ data class ReceiptSuggestion(
 
 /** Layout-tolerant suggestions. Uncertain OCR never bypasses the review/ledger invariants. */
 object ReceiptParser {
+    /**
+     * Where the recognizer keeps each row's own cells, so the parser can read a price from the
+     * column it sits in rather than only from the end of a line of text. Appended like the other
+     * sections the review and preview already append, so no stored draft changes shape.
+     */
+    const val COLUMNS = "[Columns]"
+
     private val ending =
         Regex(
             "(?i)(?<![A-Za-z0-9])(?:J\\s*\\$|JMD|\\$)?\\s*(-?[0-9OIl][0-9OIl,.]*[.,][0-9OIl]{2})\\s*[A-Z*]?\\s*$"
         )
+    // Merchants word the same line very differently. Everything here is the wording seen on
+    // Jamaican and common imported tills; anything unrecognised stays an item for review rather
+    // than being guessed at.
     private val totals =
         Regex(
-            "(?i)^(?:grand\\s+total|total(?:\\s+(?:due|amount|sale|jmd))?|amount\\s+(?:due|paid)|balance\\s+due)\\b"
+            "(?i)^(?:grand\\s+total|net\\s+total|total(?:\\s+(?:due|amount|sale|sales|payable|to\\s+pay|purchase|jmd))?|" +
+                "amt?\\.?\\s+(?:due|paid)|amount\\s+(?:due|paid)|balance\\s+due|invoice\\s+total|purchase\\s+total)\\b"
         )
-    private val sub = Regex("(?i)\\bsub\\s*total\\b")
-    private val tax = Regex("(?i)^(?:gct|tax|vat|sales tax|service charge)\\b")
-    private val discount = Regex("(?i)\\b(?:discount|coupon|savings|promotion)\\b")
+    private val sub = Regex("(?i)\\bsub[\\s.-]*total\\b")
+    private val tax =
+        Regex(
+            "(?i)^(?:g\\.?\\s?c\\.?\\s?t|general\\s+consumption\\s+tax|tax|vat|sales\\s+tax|" +
+                "s(?:er)?v(?:ice)?c?[\\s./-]*(?:charge|chg)|s/charge|gratuity)\\b"
+        )
+    private val discount =
+        Regex("(?i)\\b(?:discount|coupon|savings|promotion|promo|mark\\s*down)\\b")
+    /** A line that cancels the purchase printed above it. */
+    private val voided =
+        Regex("(?i)\\b(?:void(?:ed)?|cancel(?:led|ed)?|item\\s+removed|line\\s+void)\\b")
     private val excluded =
         Regex(
-            "(?i)\\b(?:cash|change|tender|visa|mastercard|debit|credit|payment|balance|receipt|transaction|invoice|tel|phone|trn|cashier|terminal|auth|approval|taxable|tax included)\\b"
+            "(?i)\\b(?:cash|change|tender(?:ed)?|visa|mastercard|debit|credit|payment|balance|receipt|transaction|invoice|tel|phone|trn|cashier|terminal|auth|approval|taxable|tax included|items?\\s+sold|thank)\\b"
         )
     private val qty = Regex("(?i)^(\\d+(?:[.,]\\d+)?)\\s*(?:x|@|at)\\s*")
+    /** Sold by weight or volume: "0.750 kg @ 450.00/kg", "1.5 L x 320.00". */
+    private val weighed =
+        Regex("(?i)^(\\d+(?:[.,]\\d+)?)\\s*(kg|g|lbs?|l|ml)\\b\\s*(?:@|x|at)?\\s*")
     private val dateLike =
-        Regex("\\b(?:20\\d{2}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}[-/]\\d{1,2}[-/](?:20)?\\d{2})\\b")
+        Regex(
+            "\\b(?:20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.](?:20)?\\d{2})\\b"
+        )
 
     private fun matchAmount(line: String) = ending.find(line)
 
@@ -76,9 +100,35 @@ object ReceiptParser {
     private fun name(line: String) =
         matchAmount(line)?.let { line.substring(0, it.range.first).trim() } ?: line
 
+    /** Amounts that a row's own cells reveal when the line as text has none at its end. */
+    private fun columnAmounts(raw: String): Map<String, Long> {
+        if (!raw.contains(COLUMNS)) return emptyMap()
+        return raw.substringAfter(COLUMNS)
+            .substringBefore("[Image review]")
+            .substringBefore("[Review edits]")
+            .substringBefore("[Verified receipt details]")
+            .lines()
+            .mapNotNull { row ->
+                val cells = row.split('\t').map { it.trim() }.filter { it.isNotEmpty() }
+                if (cells.size < 2) return@mapNotNull null
+                // The rightmost cell that is an amount is the price, whatever follows it. A
+                // quantity printed in the last column no longer hides the price before it.
+                val priced = cells.indexOfLast { cell ->
+                    amount(cell) != null && cell.any(Char::isDigit)
+                }
+                if (priced <= 0) return@mapNotNull null
+                val name = cells.take(priced).joinToString(" ")
+                val value = amount(cells[priced]) ?: return@mapNotNull null
+                if (name.none(Char::isLetter)) null else cells.joinToString(" ") to value
+            }
+            .toMap()
+    }
+
     fun parse(raw: String): ReceiptSuggestion {
+        val cellAmounts = columnAmounts(raw)
         val textLines =
-            raw.substringBefore("[Review edits]")
+            raw.substringBefore(COLUMNS)
+                .substringBefore("[Review edits]")
                 .substringBefore("[Image review]")
                 .substringBefore("[Verified receipt details]")
                 .lines()
@@ -125,8 +175,31 @@ object ReceiptParser {
                         taxes.add(kotlin.math.abs(value))
                     pending = ""
                 }
+                voided.containsMatchIn(line) -> {
+                    // A till that voids a line prints it after the purchase it cancels, so the
+                    // purchase above comes off rather than being left to be reconciled against.
+                    if (items.isNotEmpty()) {
+                        warnings.add("A voided line removed: ${items.last().name}")
+                        items.removeAt(items.lastIndex)
+                    }
+                    pending = ""
+                }
                 discount.containsMatchIn(line) -> {
-                    if (value != null) discounts.add(kotlin.math.abs(value))
+                    val signed = amount(line)
+                    val previous = items.lastOrNull()
+                    // A discount printed as a negative, straight under a priced item, belongs to
+                    // that item. A positive one is the receipt's own total discount.
+                    if (signed != null && signed < 0 && previous?.totalMinor != null) {
+                        val reduced = previous.totalMinor + signed
+                        if (reduced >= 0)
+                            items[items.lastIndex] =
+                                previous.copy(
+                                    totalMinor = reduced,
+                                    raw = previous.raw + "\n" + line,
+                                    confidence = "Item discount applied; verify",
+                                )
+                        else discounts.add(kotlin.math.abs(signed))
+                    } else if (value != null) discounts.add(kotlin.math.abs(value))
                     pending = ""
                 }
                 excluded.containsMatchIn(line) ||
@@ -135,6 +208,58 @@ object ReceiptParser {
                     pending = ""
                 }
                 inSummary -> Unit
+                // Sold by weight: the quantity and the price a unit of it costs, then the
+                // extended price either on the same line or just under it.
+                weighed.containsMatchIn(line) && amount(line) == null -> {
+                    val match = weighed.find(line)!!
+                    pendingQty = match.groupValues[1].replace(',', '.')
+                    pendingQtySpecified = true
+                    pendingUnit =
+                        Regex("[0-9][0-9,]*\\.[0-9]{2}")
+                            .find(line.substring(match.range.last + 1))
+                            ?.value
+                            ?.let { runCatching { Money.parse(it) }.getOrNull() }
+                }
+                weighed.containsMatchIn(line) -> {
+                    val match = weighed.find(line)!!
+                    val values =
+                        Regex("[0-9][0-9,]*\\.[0-9]{2}")
+                            .findAll(line.substring(match.range.last + 1))
+                            .mapNotNull { runCatching { Money.parse(it.value) }.getOrNull() }
+                            .toList()
+                    val quantity = match.groupValues[1].replace(',', '.')
+                    if (values.isNotEmpty() && pending.isNotBlank()) {
+                        items.add(
+                            SuggestedLine(
+                                "$pending\n$line",
+                                pending,
+                                quantity,
+                                values.last(),
+                                unitPriceMinor = values.firstOrNull().takeIf { values.size >= 2 },
+                                confidence = "Sold by weight; check the quantity",
+                                quantitySpecified = true,
+                            )
+                        )
+                        pending = ""
+                        pendingQty = "1"
+                        pendingQtySpecified = false
+                        pendingUnit = null
+                    } else if (items.isNotEmpty() && pending.isBlank()) {
+                        val previous = items.last()
+                        items[items.lastIndex] =
+                            previous.copy(
+                                quantity = quantity,
+                                quantitySpecified = true,
+                                unitPriceMinor = values.firstOrNull() ?: previous.unitPriceMinor,
+                                raw = previous.raw + "\n" + line,
+                                confidence = "Sold by weight; check the quantity",
+                            )
+                    } else {
+                        pendingQty = quantity
+                        pendingQtySpecified = true
+                        pendingUnit = values.firstOrNull()
+                    }
+                }
                 qty.containsMatchIn(line) -> {
                     val q = qty.find(line)!!
                     val number = q.groupValues[1].replace(',', '.')
@@ -233,6 +358,29 @@ object ReceiptParser {
                     pendingQtySpecified = false
                     pendingUnit = null
                 }
+                // The line does not end with a price, but its own columns hold one: a quantity or
+                // a code printed in the last column no longer hides the price before it.
+                cellAmounts[line] != null && line.any(Char::isLetter) -> {
+                    val value = cellAmounts.getValue(line)
+                    val product =
+                        line.substringBefore(Money.input(value)).trim().ifBlank { line }.take(180)
+                    if (value >= 0)
+                        items.add(
+                            SuggestedLine(
+                                line,
+                                product,
+                                pendingQty,
+                                value,
+                                unitPriceMinor = pendingUnit,
+                                quantitySpecified = pendingQtySpecified,
+                                confidence = "Price read from its column; verify",
+                            )
+                        )
+                    pending = ""
+                    pendingQty = "1"
+                    pendingQtySpecified = false
+                    pendingUnit = null
+                }
                 line.any(Char::isLetter) && index > 0 -> {
                     if (
                         !Regex(
@@ -252,7 +400,7 @@ object ReceiptParser {
             dateLike
                 .findAll(raw)
                 .mapNotNull { m ->
-                    val p = m.value.split('-', '/')
+                    val p = m.value.split('-', '/', '.')
                     runCatching {
                         if (p[0].length == 4) LocalDate.of(p[0].toInt(), p[1].toInt(), p[2].toInt())
                         else
@@ -265,16 +413,21 @@ object ReceiptParser {
                         .getOrNull()
                 }
                 .toList()
+        fun namedOn(day: String, month: String, year: String) = runCatching {
+            LocalDate.parse(
+                "$day ${month.take(3).lowercase().replaceFirstChar { it.uppercase() }} $year",
+                DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH),
+            )
+        }
+            .getOrNull()
+        // "13 Dec 2026" and "Dec 13, 2026" are both common; neither is ambiguous, so both are read.
         val namedDate =
             Regex("(?i)\\b(\\d{1,2})[ -]([A-Z]{3,9})[ ,-]+(20\\d{2})\\b").find(raw)?.let { m ->
-                runCatching {
-                    LocalDate.parse(
-                        "${m.groupValues[1]} ${m.groupValues[2].take(3).lowercase().replaceFirstChar { it.uppercase() }} ${m.groupValues[3]}",
-                        DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH),
-                    )
-                }
-                    .getOrNull()
+                namedOn(m.groupValues[1], m.groupValues[2], m.groupValues[3])
             }
+                ?: Regex("(?i)\\b([A-Z]{3,9})[ -]+(\\d{1,2})(?:st|nd|rd|th)?[ ,-]+(20\\d{2})\\b")
+                    .find(raw)
+                    ?.let { m -> namedOn(m.groupValues[2], m.groupValues[1], m.groupValues[3]) }
         val date = dates.firstOrNull() ?: namedDate
         if (date == null) warnings.add("Confirm the purchase date; none was read reliably.")
         if (Regex("\\b(?:0?[1-9]|1[0-2])/(?:0?[1-9]|1[0-2])/(?:20)?\\d{2}\\b").containsMatchIn(raw))
@@ -300,13 +453,24 @@ object ReceiptParser {
                 .find(raw)
                 ?.groupValues
                 ?.get(1) ?: ""
+        // The name is in the header block, which ends at the first priced line. Among those lines
+        // the strongest candidate is the one with the most letters, so a short "RECEIPT" banner
+        // above the name does not win, and an item below it is never considered at all.
+        val header = textLines.takeWhile { amount(it) == null }.take(8)
+        val headerCandidates = header.filter {
+            it.any(Char::isLetter) &&
+                !excluded.containsMatchIn(it) &&
+                !dateLike.containsMatchIn(it) &&
+                !Regex("(?i)\\b(?:road|rd|street|st|avenue|ave|tel|www|http)\\b")
+                    .containsMatchIn(it)
+        }
         val merchant =
-            textLines
-                .firstOrNull {
-                    it.any(Char::isLetter) &&
-                        !excluded.containsMatchIn(it) &&
-                        !dateLike.containsMatchIn(it)
-                }
+            (headerCandidates.maxByOrNull { line -> line.count(Char::isLetter) }
+                    ?: textLines.firstOrNull {
+                        it.any(Char::isLetter) &&
+                            !excluded.containsMatchIn(it) &&
+                            !dateLike.containsMatchIn(it)
+                    })
                 ?.take(120) ?: ""
         val location =
             textLines

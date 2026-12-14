@@ -6,6 +6,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import jm.yardmoney.core.ReceiptParser
 import kotlin.math.*
 import kotlinx.coroutines.tasks.await
 
@@ -153,15 +154,22 @@ class ReceiptRecognizer {
                 row.add(line)
             else rows.add(mutableListOf(line))
         }
-        val raw =
-            rows.joinToString("\n") { row -> row.sortedBy { it.x }.joinToString("  ") { it.text } }
+        val ordered = rows.map { row -> row.sortedBy { it.x } }
+        val raw = ordered.joinToString("\n") { row -> row.joinToString("  ") { it.text } }
         require(raw.isNotBlank()) {
             "No text found. Retake closer with even light, or enter a manual expense."
         }
-        val annotated =
-            raw +
-                if (quality.warnings.isEmpty()) ""
-                else "\n\n[Image review]\n" + quality.warnings.joinToString("\n")
-        return annotated
+        // Keep each row's own cells as well as the joined line. Flattening a receipt to text
+        // throws away which column a figure sat in, and the parser then has to guess it back from
+        // a string; with the cells it can read a price from the column it is printed in, so a
+        // quantity or a code in the last column no longer hides the price before it.
+        val columns =
+            ordered
+                .filter { it.size > 1 }
+                .joinToString("\n") { row -> row.joinToString("\t") { it.text } }
+        return raw +
+            (if (columns.isBlank()) "" else "\n\n${ReceiptParser.COLUMNS}\n$columns") +
+            (if (quality.warnings.isEmpty()) ""
+            else "\n\n[Image review]\n" + quality.warnings.joinToString("\n"))
     }
 }
