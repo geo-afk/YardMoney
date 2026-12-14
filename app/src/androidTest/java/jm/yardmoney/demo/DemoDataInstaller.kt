@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.os.Bundle
 import androidx.room.withTransaction
 import jm.yardmoney.YardMoneyApplication
+import jm.yardmoney.core.*
 import jm.yardmoney.data.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -39,6 +40,43 @@ class DemoDataInstaller : Instrumentation() {
                     check(data.receipt.receipts.size >= 18) {
                         "Expected at least 18 demo receipts; found ${data.receipt.receipts.size}."
                     }
+                    // The point of this fixture is that nothing is left unrepresented, so it says
+                    // so rather than quietly installing a demo with a gap in it.
+                    val kinds = data.ledger.accounts.map { it.account.kind }.toSet()
+                    check(kinds == FinanceRepository.ACCOUNT_KINDS.toSet()) {
+                        "Missing demo accounts for: " +
+                            (FinanceRepository.ACCOUNT_KINDS.toSet() - kinds).joinToString()
+                    }
+                    val holdingKinds = data.accountTypes.holdings.map { it.kind }.toSet()
+                    check(holdingKinds == HoldingKinds.all.toSet()) {
+                        "Missing demo holdings for: " +
+                            (HoldingKinds.all.toSet() - holdingKinds).joinToString()
+                    }
+                    val policyTypes = data.accountTypes.policies.map { it.policyType }.toSet()
+                    check(policyTypes == PolicyTypes.all.toSet()) {
+                        "Missing demo policies for: " +
+                            (PolicyTypes.all.toSet() - policyTypes).joinToString()
+                    }
+                    val goalKinds = data.ledger.goals.map { it.goal.kind }.toSet()
+                    check(goalKinds == FinanceRepository.GOAL_KINDS.toSet()) {
+                        "Missing demo goals for: " +
+                            (FinanceRepository.GOAL_KINDS.toSet() - goalKinds).joinToString()
+                    }
+                    check(data.accountTypes.goalItems.isNotEmpty()) {
+                        "Expected a purchase goal with items."
+                    }
+                    check(
+                        data.accountTypes.credit.isNotEmpty() &&
+                            data.accountTypes.loans.isNotEmpty() &&
+                            data.accountTypes.pardnas.isNotEmpty()
+                    ) {
+                        "Expected card, loan and pardna terms."
+                    }
+                    check(
+                        data.templates.any { it.variableAmount && it.liabilityAccountId != null }
+                    ) {
+                        "Expected a recurring payment that varies and pays a liability down."
+                    }
                     result.putString(
                         "summary",
                         "Loaded " +
@@ -51,9 +89,14 @@ class DemoDataInstaller : Instrumentation() {
                             data.ledger.goals.size +
                             " goals, " +
                             data.receipt.receipts.size +
-                            " receipts and " +
+                            " receipts, " +
                             data.shopping.items.size +
-                            " shopping items.",
+                            " shopping items, " +
+                            data.accountTypes.holdings.size +
+                            " holdings and " +
+                            data.accountTypes.policies.size +
+                            " policies, covering every account kind, holding kind, policy type " +
+                            "and goal kind.",
                     )
                 }
                 finish(Activity.RESULT_OK, result)
@@ -338,5 +381,395 @@ class DemoDataInstaller : Instrumentation() {
         items
             .filterIndexed { index, _ -> index % 4 == 0 }
             .forEach { repo.dao.setShoppingChecked(it.id, !it.checked, it.checked) }
+        seedAccountTypes(repo, bank, cash)
+    }
+
+    /**
+     * One account of every kind, with the terms that kind carries and enough activity to show it
+     * working: every holding kind, every policy type, both kinds of goal, and the payment shapes
+     * the ordinary flows cannot reach. Fictional throughout.
+     */
+    private suspend fun seedAccountTypes(repo: FinanceRepository, bank: String, cash: String) {
+        val today = repo.today
+
+        // --- Emergency fund: protected, with a target to build towards. ---
+        val emergency =
+            repo.addAccount("Demo emergency fund", "EMERGENCY", 4500000, false, 30000000)
+        repo.post(
+            TransactionInput(
+                "demo-emergency-top-up",
+                "TRANSFER",
+                750000,
+                today.minusDays(6),
+                "Demo emergency top-up",
+                "Savings",
+                "SAVINGS",
+                bank,
+                emergency,
+            )
+        )
+
+        // --- Credit card: owed money, with a limit, dates and a rate. ---
+        val card = repo.addAccount("Demo credit card", "CREDIT_CARD", -2850000, false)
+        repo.saveCreditTerms(
+            card,
+            "Demo Bank",
+            CreditTerms(
+                creditLimitMinor = 15000000,
+                statementDay = 25,
+                paymentDueDay = 15,
+                aprBp = 4200,
+                minimumBp = 500,
+                minimumFloorMinor = 100000,
+            ),
+        )
+        listOf("Demo card groceries" to 420000L, "Demo card fuel" to 310000L).forEachIndexed {
+            index,
+            (name, amount) ->
+            repo.post(
+                TransactionInput(
+                    "demo-card-spend-$index",
+                    "EXPENSE",
+                    amount,
+                    today.minusDays(index * 4L + 3),
+                    name,
+                    if (index == 0) "Groceries" else "Transport",
+                    "NEEDS",
+                    card,
+                )
+            )
+        }
+        // Paid as the two things a card payment is: its interest, and the rest off the balance.
+        repo.payLoanInstalment(
+            "demo-card-payment",
+            bank,
+            card,
+            today.minusDays(5),
+            interestMinor = 99750,
+            principalMinor = 900250,
+            description = "Demo credit card payment",
+            interestCategory = "Card interest",
+        )
+
+        // --- Loan: outstanding principal, a rate, and a term. ---
+        val loan = repo.addAccount("Demo car loan", "LOAN", -48000000, false)
+        repo.saveLoanTerms(
+            loan,
+            "Demo Credit Union",
+            LoanTerms(
+                principalMinor = 60000000,
+                annualRateBp = 1200,
+                frequency = "MONTHLY",
+                termPayments = 24,
+                instalmentMinor = 0,
+                firstPaymentDate = today.minusMonths(5).withDayOfMonth(5),
+            ),
+        )
+        // A series whose amount changes each time and which pays the loan down.
+        repo.addCommitment(
+            "Demo car loan instalment",
+            "DEBT",
+            2824409,
+            today.plusDays(5),
+            frequency = "MONTHLY",
+            submissionKey = "demo-loan-series",
+            bucket = "NEEDS",
+            category = "Loan",
+            groupName = "Debt",
+        )
+        repo.dao.template("demo-loan-series")?.let {
+            repo.dao.update(it.copy(variableAmount = true, liabilityAccountId = loan))
+        }
+        repo.materializeBills()
+        repo.payLoanInstalment(
+            "demo-loan-payment",
+            bank,
+            loan,
+            today.minusDays(25),
+            interestMinor = 490000,
+            principalMinor = 2334409,
+            description = "Demo car loan instalment",
+        )
+
+        // --- Pardna: a partner plan part way through its rounds. ---
+        val pardna = repo.addAccount("Demo Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500000,
+                frequency = "WEEKLY",
+                startDate = today.minusWeeks(7),
+                hands = 12,
+                handsHeld = 2,
+                drawPositions = listOf(10, 12),
+                bankerTakesHand = true,
+            )
+        repo.savePardnaPlan(pardna, "Miss Pearl", plan, "Order agreed at the first throw.")
+        // The throws whose dates have come, recorded as the transfers they are.
+        val series = FinanceRepository.pardnaTemplateId(pardna)
+        repo.dao
+            .readCommitments()
+            .filter { it.commitment.occurrenceKey.startsWith("$series@") }
+            .filter { (it.commitment.dueDate ?: "") <= today.toString() }
+            .forEachIndexed { index, row ->
+                repo.post(
+                    TransactionInput(
+                        "demo-pardna-throw-$index",
+                        "TRANSFER",
+                        PardnaMath.throwMinor(plan),
+                        java.time.LocalDate.parse(requireNotNull(row.commitment.dueDate)),
+                        "Demo pardna throw",
+                        "Pardna",
+                        "SAVINGS",
+                        bank,
+                        pardna,
+                        commitmentId = row.commitment.id,
+                    )
+                )
+            }
+
+        // --- Investment: one holding of every kind the app knows. ---
+        val investment = repo.addAccount("Demo investment account", "INVESTMENT", 0, false)
+        repo.post(
+            TransactionInput(
+                "demo-investment-contribution",
+                "TRANSFER",
+                9000000,
+                today.minusMonths(4),
+                "Demo investment contribution",
+                "Savings",
+                "SAVINGS",
+                bank,
+                investment,
+            )
+        )
+        listOf(
+                Triple(HoldingKinds.UNIT_TRUST, "Demo money market unit trust", "1250.5"),
+                Triple(HoldingKinds.STOCK, "Demo listed shares", "400"),
+                Triple(HoldingKinds.MONEY_MARKET, "Demo money market fund", "1"),
+                Triple(HoldingKinds.REPO, "Demo repurchase agreement", "1"),
+                Triple(HoldingKinds.OTHER, "Demo other holding", "1"),
+            )
+            .forEachIndexed { index, (kind, name, units) ->
+                // A mix of gains and a loss, each dated when it was last read.
+                val cost = 1500000L + index * 250000
+                repo.saveHolding(
+                    investment,
+                    null,
+                    kind,
+                    name,
+                    "DEMO-${index + 1}",
+                    units,
+                    cost,
+                    if (index == 2) cost - 120000 else cost + 180000 + index * 40000,
+                    today.minusDays(index * 5L + 1),
+                )
+            }
+
+        // --- Bond: face value, coupons and a maturity date. ---
+        val bondAccount = repo.addAccount("Demo bond holding", "BOND", 0, false)
+        repo.post(
+            TransactionInput(
+                "demo-bond-purchase",
+                "TRANSFER",
+                4800000,
+                today.minusMonths(9),
+                "Demo bond purchase",
+                "Savings",
+                "SAVINGS",
+                bank,
+                bondAccount,
+            )
+        )
+        val bondTerms =
+            BondTerms(
+                faceValueMinor = 5000000,
+                purchaseMinor = 4800000,
+                couponRateBp = 750,
+                frequency = "QUARTERLY",
+                firstCouponDate = today.minusMonths(6).withDayOfMonth(28),
+                maturityDate = today.plusYears(4).withDayOfMonth(28),
+            )
+        repo.saveHolding(
+            bondAccount,
+            null,
+            HoldingKinds.BOND,
+            "Demo Government of Jamaica bond",
+            "GOJ-DEMO-2030",
+            "1",
+            bondTerms.purchaseMinor,
+            4950000,
+            today.minusDays(3),
+            bondTerms,
+        )
+        // A coupon that has been received is income, not a movement.
+        repo.post(
+            TransactionInput(
+                "demo-bond-coupon",
+                "INCOME",
+                BondMath.couponMinor(bondTerms),
+                today.minusMonths(3).withDayOfMonth(28),
+                "Demo bond coupon",
+                "Investment income",
+                "SAVINGS",
+                bondAccount,
+            )
+        )
+
+        // --- Insurance: one policy of every type, and the premiums they cost. ---
+        val insurance = repo.addAccount("Demo insurance policies", "INSURANCE", 1200000, false)
+        PolicyTypes.all.forEachIndexed { index, type ->
+            val monthly = type != PolicyTypes.MOTOR && type != PolicyTypes.HOME
+            repo.savePolicy(
+                insurance,
+                null,
+                "Demo Assurance",
+                "DEMO-POL-${index + 1}",
+                type,
+                PolicyTerms(
+                    premiumMinor = if (monthly) 180000L + index * 20000 else 6500000L,
+                    frequency = if (monthly) "MONTHLY" else "YEARLY",
+                    nextDueDate = today.plusDays(index * 3L + 4),
+                    renewalDate = today.plusMonths(if (monthly) 11L else 1L),
+                    graceDays = PolicyTypes.suggestedGraceDays(type),
+                ),
+                coverageMinor = 50000000L + index * 10000000,
+                notes = "Fictional demo policy.",
+            )
+        }
+        repo.addCommitment(
+            "Demo life insurance premium",
+            "BILL",
+            180000,
+            today.plusDays(4),
+            frequency = "MONTHLY",
+            submissionKey = "demo-premium-series",
+            category = "Insurance",
+            groupName = "Insurance",
+        )
+        repo.post(
+            TransactionInput(
+                "demo-premium-paid",
+                "EXPENSE",
+                180000,
+                today.minusDays(26),
+                "Demo life insurance premium",
+                "Insurance",
+                "NEEDS",
+                bank,
+            )
+        )
+
+        // --- Goals: an amount to reach, and specific things to buy. ---
+        val datedGoal =
+            repo.addGoal(
+                "Demo fridge fund",
+                9200000,
+                1500000,
+                kind = "PURCHASE",
+                targetDate = today.plusMonths(7),
+                accountId = emergency,
+            )
+        val priced = repo.dao.readPrices().firstOrNull()
+        listOf(
+                Triple("Demo fridge", 8000000L, false),
+                Triple("Demo fridge stand", 1200000L, true),
+            )
+            .forEachIndexed { index, (name, estimate, bought) ->
+                repo.saveGoalItem(
+                    datedGoal,
+                    null,
+                    name,
+                    if (index == 0) "1" else "2",
+                    estimate,
+                    // One item priced from a recorded receipt, so that link is visible too.
+                    productKey = if (index == 1) priced?.productKey else null,
+                    purchased = bought,
+                )
+            }
+        // A goal whose money sits in the pardna, so its throws count towards it.
+        val pardnaGoal =
+            repo.addGoal(
+                "Demo pardna payout plan",
+                PardnaMath.totalDrawMinor(plan),
+                0,
+                kind = "GENERAL",
+                targetDate = today.plusWeeks(6),
+                accountId = pardna,
+            )
+        repo.post(
+            TransactionInput(
+                "demo-pardna-goal-contribution",
+                "TRANSFER",
+                PardnaMath.throwMinor(plan),
+                today.minusDays(2),
+                "Demo pardna throw towards payout",
+                "Pardna",
+                "SAVINGS",
+                bank,
+                pardna,
+                goalId = pardnaGoal,
+            )
+        )
+
+        // --- The payment shapes the ordinary flows cannot reach. ---
+        repo.addCommitment(
+            "Demo metered water bill",
+            "BILL",
+            280000,
+            today.minusDays(9),
+            submissionKey = "demo-variable-bill",
+            category = "Utilities",
+        )
+        // More than was reserved: the reservation releases, the rest is ordinary spending.
+        repo.post(
+            TransactionInput(
+                "demo-overpaid-bill",
+                "EXPENSE",
+                365000,
+                today.minusDays(8),
+                "Demo water bill, higher than planned",
+                "Utilities",
+                "NEEDS",
+                bank,
+                commitmentId = "demo-variable-bill",
+            )
+        )
+        repo.addCommitment(
+            "Demo cable bill",
+            "BILL",
+            420000,
+            today.minusDays(4),
+            submissionKey = "demo-settled-short",
+            category = "Utilities",
+        )
+        // Less than was reserved, and that was the whole of it.
+        repo.post(
+            TransactionInput(
+                "demo-underpaid-bill",
+                "EXPENSE",
+                310000,
+                today.minusDays(3),
+                "Demo cable bill, came to less",
+                "Utilities",
+                "NEEDS",
+                bank,
+                commitmentId = "demo-settled-short",
+                settleRemainder = true,
+            )
+        )
+        // Cash is used by the ordinary flows above; keep it in the account mix here too.
+        repo.post(
+            TransactionInput(
+                "demo-cash-withdrawal",
+                "TRANSFER",
+                400000,
+                today.minusDays(1),
+                "Demo cash withdrawal",
+                "Transfer",
+                "NEEDS",
+                bank,
+                cash,
+            )
+        )
     }
 }
