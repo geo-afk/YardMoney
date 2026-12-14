@@ -129,7 +129,10 @@ Optional identity/cloud backup, key recovery, provider/data-location/cost review
 
 ## Update 0.5.0 account types, goals, navigation and scanning
 
-These need a device: none of it was exercised on one while it was built.
+The instrumentation suite now runs green on a device (Pixel 8 Pro, API 37), which covers the
+migrations, the backup round trip, the pardna series, the loan payment split and the screens'
+structure. These are the checks it cannot make: how the gestures feel, and what the scanners do
+with real paper.
 
 ### Accounts and their types
 
