@@ -74,11 +74,10 @@ class QuickAddNavigationUiTest {
         val before = app.repository.dao.readTransactions().size
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
+                // Quick add lives on Home's actions now, not in the navigation bar.
                 compose.waitUntil(10000) {
-                    compose
-                        .onAllNodesWithContentDescription("Quick Add")
-                        .fetchSemanticsNodes()
-                        .size == 1
+                    compose.onAllNodesWithTag("Home action Quick add").fetchSemanticsNodes().size ==
+                        1
                 }
                 for ((label, route) in
                     listOf(
@@ -88,7 +87,7 @@ class QuickAddNavigationUiTest {
                         "Paste alert text" to "PASTE",
                     )) {
                     for (icon in listOf(false, true)) {
-                        compose.onNodeWithContentDescription("Quick Add").performClick()
+                        compose.onNodeWithTag("Home action Quick add").performClick()
                         // Home also has a Scan receipt action; target the Quick Add dialog.
                         val option = compose.onNode(hasText(label) and hasAnyAncestor(isDialog()))
                         option.performScrollTo()
@@ -131,11 +130,11 @@ class QuickAddNavigationUiTest {
                             compose.onAllNodesWithText("Discard").fetchSemanticsNodes().isNotEmpty()
                         )
                             compose.onNodeWithText("Discard").performClick()
-                        compose.onNodeWithContentDescription("Quick Add").assertIsDisplayed()
+                        compose.onNodeWithTag("Home action Quick add").assertIsDisplayed()
                         assertEquals(before, app.repository.dao.readTransactions().size)
                     }
                 }
-                compose.onNodeWithContentDescription("Quick Add").performClick()
+                compose.onNodeWithTag("Home action Quick add").performClick()
                 compose
                     .onNodeWithText("What did you spend?")
                     .performTextInput("taxi 600 ${account.name} yesterday")

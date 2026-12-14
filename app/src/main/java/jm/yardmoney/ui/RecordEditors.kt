@@ -46,15 +46,26 @@ internal fun NewAccountEditor(model: AppModel, busy: Boolean, close: () -> Unit)
     var kind by rememberSaveable { mutableStateOf("CASH") }
     var opening by rememberSaveable { mutableStateOf("") }
     var included by rememberSaveable { mutableStateOf("Included") }
+    var target by rememberSaveable { mutableStateOf("") }
     val openingMinor = parsedMoney(opening, allowNegative = true)
+    val targetMinor = if (target.isBlank()) null else parsedMoney(target)
     MoneyEntrySheet(
         "Add account",
         "Save account",
         busy,
-        name.isNotBlank() && openingMinor != null && kind in FinanceRepository.ACCOUNT_KINDS,
+        name.isNotBlank() &&
+            openingMinor != null &&
+            (target.isBlank() || targetMinor != null) &&
+            kind in FinanceRepository.ACCOUNT_KINDS,
         {
             model.act(close) {
-                model.repo.addAccount(name, kind, openingMinor ?: 0, included == "Included")
+                model.repo.addAccount(
+                    name,
+                    kind,
+                    openingMinor ?: 0,
+                    included == "Included",
+                    targetMinor,
+                )
             }
         },
         close,
@@ -63,57 +74,44 @@ internal fun NewAccountEditor(model: AppModel, busy: Boolean, close: () -> Unit)
     ) {
         MoneyEntrySection("Details") {
             Field("Name", name) { name = it }
-            DropdownField("Account type", kind, FinanceRepository.ACCOUNT_KINDS.associateWith(::accountKindLabel)) {
-                kind = it
+            AccountKindPicker(kind) { chosen ->
+                kind = chosen
+                // Money that is not everyday spending starts protected, which is almost always
+                // what is wanted; it can still be changed below.
+                included =
+                    if (chosen in FinanceRepository.PROTECTED_KINDS) "Protected" else "Included"
             }
         }
-        MoneyEntrySection("Starting balance") {
+        MoneyEntrySection(if (isLiabilityKind(kind)) "Starting balance" else "Opening balance") {
             Field("Opening balance (J$)", opening) { opening = it }
-            Hint("What is in the account today. Leave it blank to start from zero.")
+            Hint(
+                if (isLiabilityKind(kind))
+                    "What is already owed, as a negative amount such as −45000. Leave it blank if nothing is owed yet."
+                else "What is in the account today. Leave it blank to start from zero."
+            )
         }
+        if (kind == "EMERGENCY")
+            MoneyEntrySection("Target") {
+                MoneyField("Target (J$)", target) { target = it }
+                Hint("How big you want this fund to be. Leave it blank for no target.")
+            }
         MoneyEntrySection("Spending") {
             DropdownField("Safe to spend", included, spendableLabels) { included = it }
             Hint("Protected balances stay out of safe to spend, so bill and savings money isn't counted as free.")
         }
-    }
-}
-
-/** A new savings goal with an optional amount already put aside. */
-@Composable
-internal fun GoalEditor(model: AppModel, busy: Boolean, close: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var target by rememberSaveable { mutableStateOf("") }
-    var saved by rememberSaveable { mutableStateOf("") }
-    val targetMinor = parsedMoney(target)
-    val savedMinor = parsedMoney(saved)
-    val canSave = name.isNotBlank() && targetMinor != null && targetMinor > 0 && savedMinor != null
-    MoneyEntrySheet(
-        "Savings goal",
-        "Save goal",
-        busy,
-        canSave,
-        { model.act(close) { model.repo.addGoal(name, targetMinor ?: 0, savedMinor ?: 0) } },
-        close,
-        dirty = name.isNotBlank() || target.isNotBlank() || saved.isNotBlank(),
-        keyValue = "newGoal",
-    ) {
-        MoneyEntrySection("Goal") {
-            Field("Name", name) { name = it }
-            MoneyField("Target (J$)", target, prominent = true) { target = it }
-        }
-        MoneyEntrySection("Already saved (optional)") {
-            Field("Already saved elsewhere (J$)", saved) { saved = it }
-            Hint("Money you put aside before using YardMoney. It counts towards the goal but adds no money to your accounts.")
-        }
-        if (targetMinor != null && targetMinor > 0 && savedMinor != null)
+        accountTermsRoute(kind, "new")?.let {
             Hint(
-                if (savedMinor >= targetMinor) "This goal is already reached."
-                else "${Money.format(targetMinor - savedMinor)} to go."
+                "Save the account first, then open it from Accounts to set " +
+                    when (kind) {
+                        "CREDIT_CARD" -> "its limit, dates and interest rate."
+                        "LOAN" -> "what was borrowed, the rate and the instalment."
+                        else -> "the banker, the hand and your draw position."
+                    }
             )
+        }
     }
 }
 
-/** Names a new group for recurring bills. */
 @Composable
 internal fun RecurringGroupEditor(model: AppModel, busy: Boolean, close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }

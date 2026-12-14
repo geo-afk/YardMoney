@@ -28,10 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import jm.yardmoney.ui.charts.ChartMath
-import jm.yardmoney.ui.charts.MeterBar
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
+import jm.yardmoney.ui.charts.ChartMath
+import jm.yardmoney.ui.charts.MeterBar
 
 internal val PlanBodyFont =
     androidx.compose.ui.text.font.FontFamily(
@@ -71,42 +71,47 @@ private fun PlanContent(
     saveIncome: (Long, String, Long?) -> Unit = { _, _, _ -> },
 ) {
     var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    val tabs = listOf("Overview", "Income", "Recurring")
     Page {
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(4.dp)
-        ) {
-            listOf("Overview", "Income", "Recurring").forEach { label ->
-                Surface(
-                    onClick = { tab = label },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    color =
-                        if (tab == label) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    contentColor =
-                        if (tab == label) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Box(
-                        Modifier.heightIn(min = 48.dp).semantics {
-                            selected = tab == label
-                            role = Role.Tab
-                        },
-                        contentAlignment = Alignment.Center,
+        // The same sideways swipe as Activity, moving through Plan's own sections.
+        SectionSwipe(tabs, tab, { tab = it }) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(4.dp)
+            ) {
+                tabs.forEach { label ->
+                    Surface(
+                        onClick = { tab = label },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color =
+                            if (tab == label) MaterialTheme.colorScheme.primary
+                            else Color.Transparent,
+                        contentColor =
+                            if (tab == label) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
                     ) {
-                        Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Box(
+                            Modifier.heightIn(min = 48.dp).semantics {
+                                selected = tab == label
+                                role = Role.Tab
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
                     }
                 }
             }
+            when (tab) {
+                "Income" -> PlanIncome(data.ledger.profile!!, today, saveIncome)
+                "Recurring" -> PlanRecurring(data, today, open)
+                else -> PlanOverview(data, today, scope, open, { tab = "Recurring" })
+            }
+            Spacer(Modifier.height(24.dp))
         }
-        when (tab) {
-            "Income" -> PlanIncome(data.ledger.profile!!, today, saveIncome)
-            "Recurring" -> PlanRecurring(data, today, open)
-            else -> PlanOverview(data, today, scope, open, { tab = "Recurring" })
-        }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -406,14 +411,9 @@ private fun PlanOverview(
         if (data.ledger.goals.isEmpty())
             PlanMuted("No goals yet. A goal shows how close you are to a target.")
         data.ledger.goals.forEach { goal ->
-            MeterBar(
-                goal.goal.name,
-                goal.goal.targetMinor,
-                goal.savedMinor,
-                budgetGroupColor("SAVINGS"),
-                usedWord = "saved",
-                leftWord = "to go",
-            )
+            // Worked out per goal rather than per redraw: it reads every contribution's date.
+            val outlook = remember(data, today, goal.goal.id) { goalOutlook(data, goal, today) }
+            GoalProgressCard(outlook, open = open)
         }
     }
     HomePanel {
@@ -433,7 +433,8 @@ private fun PlanOverview(
             Icons.Default.Event,
             "Payday · ${payday.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.ENGLISH))}",
             when {
-                days < 0 -> "Passed ${-days} ${if (days == -1L) "day" else "days"} ago · start a new pay period"
+                days < 0 ->
+                    "Passed ${-days} ${if (days == -1L) "day" else "days"} ago · start a new pay period"
                 days == 0L -> "Today · start a new pay period"
                 days == 1L -> "Tomorrow · or start a new pay period now"
                 else -> "In $days days · or start a new pay period now"
@@ -445,7 +446,7 @@ private fun PlanOverview(
         PlanLink(
             Icons.Default.Savings,
             "Create a savings goal",
-            "Put money aside for something specific",
+            "An amount to reach, or specific things to buy",
         ) {
             open("goal")
         }
@@ -468,7 +469,10 @@ private fun PlanLink(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             }
@@ -486,8 +490,8 @@ private fun PlanLink(
 }
 
 /**
- * Each category limit as a meter of what this pay period has spent against it. Tapping one opens
- * it for editing.
+ * Each category limit as a meter of what this pay period has spent against it. Tapping one opens it
+ * for editing.
  */
 @Composable
 private fun PlanLimits(data: FinanceSnapshot, today: LocalDate, open: (String) -> Unit) {

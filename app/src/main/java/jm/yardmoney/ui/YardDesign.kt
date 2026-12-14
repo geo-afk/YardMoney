@@ -80,25 +80,17 @@ internal fun categoryIdentity(name: String): MoneyIdentity {
     return MoneyIdentity(icon, identitySeeds[Math.floorMod(text.hashCode(), identitySeeds.size)])
 }
 
-internal fun accountIdentity(account: Account) =
+internal fun accountIdentity(account: Account) = accountKindIdentity(account.kind, account.id)
+
+/**
+ * The badge for an account kind. Each kind keeps its own hue family so like accounts read
+ * together; the ID nudges the hue so two of the same kind stay individual.
+ */
+internal fun accountKindIdentity(kind: String, id: String = kind) =
     MoneyIdentity(
-        when (account.kind) {
-            "SAVINGS" -> Icons.Default.Savings
-            "CURRENT" -> Icons.Default.AccountBalance
-            "WALLET" -> Icons.Default.AccountBalanceWallet
-            else -> Icons.Default.Payments
-        },
-        // Account kinds have distinct hue families; the ID keeps accounts of the same kind
-        // individual.
+        accountKindIcon(kind),
         Color.hsl(
-                ((when (account.kind) {
-                        "CASH" -> 155
-                        "CURRENT" -> 218
-                        "SAVINGS" -> 278
-                        "WALLET" -> 20
-                        else -> 185
-                    }) + Math.floorMod(account.id.hashCode(), 25) - 12)
-                    .toFloat(),
+                (accountKindHue(kind) + Math.floorMod(id.hashCode(), 25) - 12).toFloat(),
                 .72f,
                 .40f,
             )

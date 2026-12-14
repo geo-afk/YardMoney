@@ -56,6 +56,12 @@ internal fun scopedFinance(data: FinanceSnapshot, accountId: String?): FinanceSn
         templates = data.templates.filter { it.accountId == accountId },
         contributions = contributions,
         receiptItems = items,
+        // A goal's items go wherever the goal goes, so a scoped view never lists items for a goal
+        // it has filtered out.
+        accountTypes =
+            data.accountTypes.copy(
+                goalItems = data.accountTypes.goalItems.filter { it.goalId in goalIds }
+            ),
         savingsAccountIds =
             data.ledger.accounts
                 .filter { it.account.kind == "SAVINGS" }

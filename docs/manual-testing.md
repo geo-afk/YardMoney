@@ -126,3 +126,77 @@ Optional identity/cloud backup, key recovery, provider/data-location/cost review
 - Check Light, Dark, AMOLED and wallpaper-based themes. Needs should remain emerald, Wants blue and Savings violet in the Home and Plan donut and category bars.
 - Before recording spending, remaining arcs should have visible color. After an expense, the solid used arc should still be distinguishable from the lighter remaining allocation. Verify exact amounts and labels as well as colors.
 - Activity columns should remain bright when unselected; selecting a column should show its underline and update its exact interval amount.
+
+## Update 0.5.0 account types, goals, navigation and scanning
+
+The instrumentation suite now runs green on a device (Pixel 8 Pro, API 37), which covers the
+migrations, the backup round trip, the pardna series, the loan payment split and the screens'
+structure. These are the checks it cannot make: how the gestures feel, and what the scanners do
+with real paper.
+
+### Accounts and their types
+
+- Add one of each type. Each should start protected where its money is not everyday spending, show
+  its own badge and hue, and name its balance in its own terms — a card's as what is owed, a
+  pardna's as what has been thrown in, an investment's as what went in at cost.
+- Give a card its limit, statement and due days and rate. Spend on the card, then pay it from a
+  current account. Check the amount owed, the share of the limit in use, the minimum due and the
+  month's interest, and that a card paid past its balance reads as in credit rather than as owing a
+  negative amount.
+- Give a loan its terms. Record a payment and confirm it lands as two records: the interest as
+  spending, the principal as a movement into the loan. The balance should fall by the principal
+  only. Change the instalment to less than a period's interest and confirm it says the debt never
+  clears, with no schedule drawn.
+- Set up a pardna. Plan → Recurring should list its throws under Pardna, Home's "coming up" should
+  show the next one, and the reminder should fire for it like any bill. Record a throw and check the
+  round is released without a spending split. Re-save the plan with a bigger hand and confirm throws
+  already made keep their payments.
+- Set an emergency fund target and check what it says about months covered against your own recorded
+  spending. With no spending recorded it should say so rather than show a figure.
+- Add investment and bond holdings and update a value. Every valuation should carry the date it was
+  entered for; nothing should look like a live price. Check a bond's coupon, its schedule and its
+  return to maturity.
+- Add policies of several kinds. Grace should follow the kind of cover — about a month for life,
+  none for motor — and the status should move from current through due and grace to lapsed as the
+  dates pass.
+- Change an account's type and confirm the old type's terms are cleared and the records and balance
+  are not. Try deleting an account holding holdings or policies: it should be refused with a reason.
+
+### Goals
+
+- Make a purchase goal, add items, and take an estimate from a recorded receipt price. Check it says
+  where and when that price was seen.
+- Give a goal a date and record transfers to it over a few periods. Check what it says about the
+  rate, the projected arrival and whether the rate is keeping up. Skip a period and confirm the rate
+  falls.
+- Name a pardna account as a goal's account and record a throw: it should count towards the goal.
+
+### Repeated payments
+
+- On Home, open a repeated expense and pay more than was reserved. The whole payment should leave
+  the account and be spending; the reservation should release only what was reserved. Pay less and
+  check the remainder stays reserved, then pay less again with "this is the whole payment" ticked
+  and confirm the occurrence closes at what was paid.
+- Mark a series as one whose amount changes and confirm it opens with an empty field and the
+  reserved figure named beneath it.
+
+### Navigation and charts
+
+- The bar and the landscape rail should hold destinations only. Quick Add should be on Home's
+  actions and in More → Navigation. A bar saved with Quick Add in it should simply drop it.
+- Swipe sideways across Activity and Plan in both directions, at both ends, in RTL, with reduced
+  motion and with TalkBack on. The tabs must stay in step with the content. Scrolling the range
+  chips and dragging across a chart to pick a bar must still work.
+- Change the chart style in Activity and in Insights' last six months. Each should keep its own
+  choice. Check every style with TalkBack: each should read its points and offer an action per point.
+
+### The expanded Expenses view and scanning
+
+- Open the expanded chart. One figure should lead, the groups should be separate cards, and the
+  exact per-date amounts should start folded. Check 320dp, 200% fonts and landscape.
+- Scan a real PDF statement and a photograph of one. Check which way each amount went against the
+  page, that a wrapped description joined the row above it, and that a row whose balance does not
+  move by its printed amount is named. Import it, then undo the batch. Confirm the scan did not
+  become the account's remembered CSV mapping.
+- Scan receipts with a voided line, a per-item discount, goods sold by weight, and a price in a
+  column that is not the last one.

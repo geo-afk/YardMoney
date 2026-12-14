@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import jm.yardmoney.AppModel
 import jm.yardmoney.core.*
+import jm.yardmoney.receipts.StatementReader
 import jm.yardmoney.data.mapping
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,30 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
             finally { state.loading = false }
         }
     }
+    // A statement that arrived as a page rather than a file: a PDF or a photograph of one. The
+    // text goes through the scanner and comes back as the same document a CSV produces, so
+    // everything after this point is the path that already exists.
+    fun scan(uri: Uri) {
+        state.clear(); state.sourceUri = uri.toString(); state.loading = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    StatementReader(model.app)
+                        .read(uri, state.dayFirst, model.repo.today.year) { state.notice = it }
+                }
+                state.document = result.document
+                state.mapping = StatementTextParser.mapping()
+                state.balance = result.balance
+                state.scanNotes = result.notes
+                state.notice = null
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { state.notice = jm.yardmoney.userMessage(e) }
+            catch (e: OutOfMemoryError) { state.notice = jm.yardmoney.userMessage(e) }
+            finally { state.loading = false }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) read(uri) }
+    val scanPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scan(uri) }
     LaunchedEffect(initialUri) {
         if (initialUri != null && state.sourceUri != initialUri) read(Uri.parse(initialUri))
     }
@@ -58,13 +82,24 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
                     var imported = 0
                     model.act(done = { state.imported = imported; state.batch = batch; state.stage = "done" }, successMessage = "Statement imported") {
                         batch = StatementCsv.batchId(account, mapping, requireNotNull(doc))
-                        imported = model.repo.importStatement(batch, account, mapping, rows, state.allowDuplicates) { current, total ->
+                        imported = model.repo.importStatement(
+                            batch,
+                            account,
+                            mapping,
+                            rows,
+                            state.allowDuplicates,
+                            // A scan brings its own columns; only a CSV's mapping is worth keeping.
+                            rememberMapping = state.balance == null,
+                        ) { current, total ->
                             state.progress = current to total
                         }
                     }
                 }) { Text(if (busy) "Importing ${state.progress.first} / ${state.progress.second}" else "Import ${state.selected.size} selected rows") }
         }) {
-        if (state.loading) { LoadingBudget(); Text("Reading statement…") }
+        if (state.loading) {
+            LoadingBudget()
+            Text(state.notice ?: "Reading statement…")
+        }
         else if (state.stage == "preview") StatementPreviewContent(state.rows, state.selected, state.allowDuplicates, busy,
             state.notice, onToggle = { index -> state.selected = if (index in state.selected) state.selected - index else state.selected + index },
             onDuplicates = { allow ->
@@ -82,7 +117,52 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
         } else {
             Text("Review a statement before adding money records. Amounts below zero are spending; amounts above zero are income.")
             OutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("text/csv", "text/plain", "application/csv", "application/vnd.ms-excel")) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose CSV file") }
+            MoneyEntrySection("Scan a statement") {
+                Text(
+                    "A PDF statement, or a photograph of one. Its running balance is used to work " +
+                        "out which way each amount went and to check the rows against the page. " +
+                        "Nothing is imported until you have reviewed it, and the page is not saved."
+                )
+                Tick("Dates are day first, such as 01/12 for 1 December", state.dayFirst) {
+                    if (!busy) state.dayFirst = it
+                }
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        scanPicker.launch(
+                            arrayOf("application/pdf", "image/jpeg", "image/png", "image/*")
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("Scan statement")
+                }
+            }
             state.notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            state.balance?.let { balance ->
+                MoneyEntrySection(
+                    if (balance.reconciles) "This page adds up" else "Check this page"
+                ) {
+                    Text(
+                        "${balance.rowsRead} rows read" +
+                            (balance.openingMinor?.let {
+                                " · opens at ${Money.format(it)}"
+                            } ?: "") +
+                            (balance.closingMinor?.let { " · closes at ${Money.format(it)}" }
+                                ?: ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (balance.reconciles)
+                        Text(
+                            "Every row's balance moved by the amount printed beside it, and the " +
+                                "last row leaves the balance the page closes on.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    state.scanNotes.forEach {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             if (doc != null) {
                 val accounts = data.ledger.accounts.map { IdentityOption(it.account.id, it.account.name, identity = accountIdentity(it.account)) }
                 IdentityPicker("Target account", state.account, accounts) { account ->

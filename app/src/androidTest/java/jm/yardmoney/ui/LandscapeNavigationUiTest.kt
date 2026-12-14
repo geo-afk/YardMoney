@@ -29,7 +29,7 @@ class LandscapeNavigationUiTest {
             val nav = context.navigationPrefs()
             val tabs = nav.getString(Prefs.NAV_TABS, null)
             appearance.edit().putBoolean(Prefs.LOCK, false).commit()
-            nav.edit().putString(Prefs.NAV_TABS, "Home|Search|Quick Add|More").commit()
+            nav.edit().putString(Prefs.NAV_TABS, "Home|Search|Insights|More").commit()
             if (app.repository.dao.getProfile() == null) {
                 val today = app.repository.today
                 app.repository.onboard(
@@ -63,7 +63,11 @@ class LandscapeNavigationUiTest {
                     compose
                         .onNodeWithText("Merchant, category, product or description")
                         .assertIsDisplayed()
-                    compose.onNodeWithText("Quick Add").performScrollTo().performClick()
+                    // The rail holds destinations only; quick add reaches it from Home.
+                    compose.onNodeWithText("Insights").performScrollTo().performClick()
+                    compose.onNodeWithText("This pay period").assertIsDisplayed()
+                    compose.onNodeWithText("Home").performScrollTo().performClick()
+                    compose.onNodeWithTag("Home action Quick add").performScrollTo().performClick()
                     compose
                         .onNodeWithText("What did you spend?")
                         .performScrollTo()

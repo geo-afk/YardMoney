@@ -106,7 +106,7 @@ class PlanRedesignUiTest {
                                     )
                                 },
                                 bottomBar = {
-                                    MoneyNavigation("Plan", {}, {}, tabs = defaultNavigationTabs)
+                                    MoneyNavigation("Plan", {}, tabs = defaultNavigationTabs)
                                 },
                             ) { inset ->
                                 Box(Modifier.padding(inset)) {

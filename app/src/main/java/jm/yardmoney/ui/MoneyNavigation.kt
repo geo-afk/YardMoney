@@ -1,16 +1,22 @@
 package jm.yardmoney.ui
 
 import android.content.SharedPreferences
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.*
@@ -19,37 +25,30 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import jm.yardmoney.Prefs
+import jm.yardmoney.navigationPrefs
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import jm.yardmoney.Prefs
-import jm.yardmoney.navigationPrefs
 
 internal val moneyDestinations =
     listOf(
@@ -72,14 +71,14 @@ internal val moneyDestinations =
     )
 
 internal val allMoneyDestinations
-    get() = moneyDestinations + quickAddDestination
+    get() = moneyDestinations
 /** Five equal columns still give each tab a 64dp target on a 320dp phone. */
 internal const val TabsPerPage = 5
 
 /** The bar holds two pages: the first five tabs, and the rest behind a firm sideways swipe. */
 internal const val MaxNavigationTabs = TabsPerPage * 2
 
-internal val defaultNavigationTabs = listOf("Home", "Activity", "Quick Add", "Plan", "More")
+internal val defaultNavigationTabs = listOf("Home", "Activity", "Plan", "Shop", "More")
 
 internal fun navigationTabs(saved: String?): List<String> {
     if (saved == null) return defaultNavigationTabs
@@ -168,7 +167,11 @@ internal fun NavigationPreferences() {
                                 .edit()
                                 .putString(
                                     Prefs.NAV_TABS,
-                                    moveNavigationTab(navigationTabs(prefs.getString(Prefs.NAV_TABS, null)), destination.label, -1)
+                                    moveNavigationTab(
+                                            navigationTabs(prefs.getString(Prefs.NAV_TABS, null)),
+                                            destination.label,
+                                            -1,
+                                        )
                                         .joinToString("|"),
                                 )
                                 .apply()
@@ -183,7 +186,11 @@ internal fun NavigationPreferences() {
                                 .edit()
                                 .putString(
                                     Prefs.NAV_TABS,
-                                    moveNavigationTab(navigationTabs(prefs.getString(Prefs.NAV_TABS, null)), destination.label, 1)
+                                    moveNavigationTab(
+                                            navigationTabs(prefs.getString(Prefs.NAV_TABS, null)),
+                                            destination.label,
+                                            1,
+                                        )
                                         .joinToString("|"),
                                 )
                                 .apply()
@@ -220,9 +227,7 @@ private val NavigationArrowWidth = 48.dp
 internal fun MoneyNavigation(
     selected: String,
     select: (String) -> Unit,
-    add: () -> Unit,
     modifier: Modifier = Modifier,
-    addEnabled: Boolean = true,
     tabs: List<String> = defaultNavigationTabs,
 ) {
     Surface(
@@ -242,12 +247,14 @@ internal fun MoneyNavigation(
                     val fitting =
                         ((maxWidth - NavigationArrowWidth) / 48.dp).toInt().coerceIn(1, TabsPerPage)
                     val pages =
-                        if (items.size <= TabsPerPage && maxWidth / items.size.coerceAtLeast(1) >= 48.dp)
+                        if (
+                            items.size <= TabsPerPage &&
+                                maxWidth / items.size.coerceAtLeast(1) >= 48.dp
+                        )
                             listOf(items)
                         else items.chunked(fitting)
-                    if (pages.size <= 1)
-                        NavigationPage(items, maxWidth, selected, select, add, addEnabled, true)
-                    else PagedNavigation(pages, maxWidth, selected, select, add, addEnabled)
+                    if (pages.size <= 1) NavigationPage(items, maxWidth, selected, select, true)
+                    else PagedNavigation(pages, maxWidth, selected, select)
                 }
             }
         }
@@ -255,8 +262,8 @@ internal fun MoneyNavigation(
 }
 
 /**
- * Five tabs at a time. The next page only comes into view after a deliberate sideways drag: the
- * bar moves at 60% of the finger's speed and springs back unless it is pulled past
+ * Five tabs at a time. The next page only comes into view after a deliberate sideways drag: the bar
+ * moves at 60% of the finger's speed and springs back unless it is pulled past
  * [NavigationFlipThreshold] of a page (or flicked hard), with a tick when that point is crossed.
  * The arrow at the end does the same with a single tap, and is what TalkBack and keyboards use.
  */
@@ -266,8 +273,6 @@ private fun PagedNavigation(
     width: Dp,
     selected: String,
     select: (String) -> Unit,
-    add: () -> Unit,
-    addEnabled: Boolean,
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -302,13 +307,15 @@ private fun PagedNavigation(
 
     // Opening a tab from elsewhere (More's shortcuts, the header) shows the page that holds it.
     LaunchedEffect(selectedPage, last) {
-        if (selectedPage >= 0) settle(selectedPage)
-        else if (position > last) settle(last)
+        if (selectedPage >= 0) settle(selectedPage) else if (position > last) settle(last)
     }
 
     val dragState = rememberDraggableState { delta ->
         position =
-            (position - delta * NavigationSwipeResistance / pageWidthPx).coerceIn(0f, last.toFloat())
+            (position - delta * NavigationSwipeResistance / pageWidthPx).coerceIn(
+                0f,
+                last.toFloat(),
+            )
         val crossed = abs(position - dragStart) >= NavigationFlipThreshold
         if (crossed != armed) {
             armed = crossed
@@ -361,8 +368,6 @@ private fun PagedNavigation(
                         pageWidth,
                         selected,
                         select,
-                        add,
-                        addEnabled,
                         interactive = abs(position - index) < .5f,
                     )
                 }
@@ -384,8 +389,7 @@ private fun PagedNavigation(
                     settle(if (onPage >= last) 0 else onPage + 1)
                 }
                 .semantics {
-                    contentDescription =
-                        if (onPage >= last) "Show first tabs" else "Show more tabs"
+                    contentDescription = if (onPage >= last) "Show first tabs" else "Show more tabs"
                     stateDescription = "Page ${onPage + 1} of ${pages.size}"
                 }
                 .testTag("Navigation page arrow"),
@@ -419,12 +423,11 @@ private fun NavigationPage(
     width: Dp,
     selected: String,
     select: (String) -> Unit,
-    add: () -> Unit,
-    addEnabled: Boolean,
     interactive: Boolean,
 ) {
     // Equal columns, so every tab on a page fits. With the page arrow a column is narrower
-    // (about 54dp of a 320dp bar instead of 64dp), still above the 48dp touch minimum. Labels grow with the text size only as far as a
+    // (about 54dp of a 320dp bar instead of 64dp), still above the 48dp touch minimum. Labels grow
+    // with the text size only as far as a
     // column allows (a 64dp column holds a label at 1x), so they stay whole and readable.
     val count = destinations.size.coerceAtLeast(1)
     val itemWidth = width / count
@@ -439,13 +442,11 @@ private fun NavigationPage(
     ) {
         destinations.forEach { destination ->
             key(destination.label) {
-                val quick = destination == quickAddDestination
                 MoneyNavigationTab(
                     destination,
                     selected == destination.label,
-                    { if (quick) add() else select(destination.label) },
+                    { select(destination.label) },
                     Modifier.width(itemWidth).fillMaxHeight(),
-                    enabled = !quick || addEnabled,
                     labelScale = labelScale,
                     interactive = interactive,
                 )
@@ -453,13 +454,6 @@ private fun NavigationPage(
         }
     }
 }
-
-internal val quickAddDestination =
-    MoneyDestination(
-        "Quick Add",
-        Icons.Default.AddCircle,
-        Icons.Outlined.AddCircle,
-    )
 
 @Composable
 private fun MoneyNavigationTab(
@@ -501,36 +495,22 @@ private fun MoneyNavigationTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (destination == quickAddDestination)
-            Box(
-                Modifier.size(if (labelScale >= 1f) 56.dp else 48.dp)
-                    .background(colors.primary, RoundedCornerShape(20.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Add,
-                    null,
-                    Modifier.size(30.dp).testTag("Navigation Quick Add icon"),
-                    tint = colors.onPrimary,
-                )
-            }
-        else
-            Icon(
-                if (selected) destination.filled else destination.outlined,
-                null,
-                Modifier.size(24.dp).testTag("Navigation ${destination.label} icon"),
-                tint = contentColor,
-            )
-        if (destination != quickAddDestination)
-            Text(
-                destination.label,
-                color = contentColor,
-                style = MaterialTheme.typography.labelSmall.let {
+        Icon(
+            if (selected) destination.filled else destination.outlined,
+            null,
+            Modifier.size(24.dp).testTag("Navigation ${destination.label} icon"),
+            tint = contentColor,
+        )
+        Text(
+            destination.label,
+            color = contentColor,
+            style =
+                MaterialTheme.typography.labelSmall.let {
                     it.copy(fontSize = it.fontSize * labelScale)
                 },
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }

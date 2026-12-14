@@ -130,6 +130,32 @@ class FinanceRepository(private val db: YardDatabase) {
             dao.readCategoryRules().map { it.suggestion() },
         )
 
+    // Account terms and goal items change far less often than the ledger, so they are read on
+    // their own rather than reloading every table when a holding is revalued.
+    private val accountTypes: Flow<AccountTypeState> =
+        db.invalidationTracker
+            .createFlow(
+                "account_credit",
+                "account_loan",
+                "pardna_plans",
+                "holdings",
+                "insurance_policies",
+                "goal_items",
+            )
+            .conflate()
+            .map {
+                db.withTransaction {
+                    AccountTypeState(
+                        dao.readCreditAccounts(),
+                        dao.readLoanAccounts(),
+                        dao.readPardnaAccounts(),
+                        dao.readHoldings(),
+                        dao.readPolicies(),
+                        dao.readGoalItems(),
+                    )
+                }
+            }
+
     private val imports =
         db.invalidationTracker
             .createFlow("import_batches", "import_mappings", "import_records")
@@ -147,6 +173,11 @@ class FinanceRepository(private val db: YardDatabase) {
         mapping: StatementMapping,
         rows: List<StatementRow>,
         allowDuplicates: Boolean = false,
+        /**
+         * Whether this mapping becomes the account's remembered one. A scanned statement writes
+         * its own columns, so remembering them would mis-map the next CSV for that account.
+         */
+        rememberMapping: Boolean = true,
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): Int = db.withTransaction {
         StatementCsv.validateMapping(mapping)
@@ -179,7 +210,7 @@ class FinanceRepository(private val db: YardDatabase) {
                 .toMutableSet()
         val rules = dao.readCategoryRules().map { it.suggestion() }
         dao.insert(ImportBatch(batchId, accountId, System.currentTimeMillis(), rows.size))
-        dao.put(mapping.persisted(accountId))
+        if (rememberMapping) dao.put(mapping.persisted(accountId))
         var count = 0
         rows.forEachIndexed { index, row ->
             val date = requireNotNull(row.date)
@@ -226,12 +257,18 @@ class FinanceRepository(private val db: YardDatabase) {
     }
 
     val snapshot: Flow<FinanceSnapshot> =
-        combine(ledgerSnapshot, shoppingState, categoryRules, imports) {
+        combine(ledgerSnapshot, shoppingState, categoryRules, imports, accountTypes) {
             ledger,
             shopping,
             rules,
-            importState ->
-            ledger.copy(shopping = shopping, categoryRules = rules, imports = importState)
+            importState,
+            types ->
+            ledger.copy(
+                shopping = shopping,
+                categoryRules = rules,
+                imports = importState,
+                accountTypes = types,
+            )
         }
 
     suspend fun onboard(profile: Profile, openingMinor: Long) = db.withTransaction {
@@ -283,12 +320,25 @@ class FinanceRepository(private val db: YardDatabase) {
         materializeBills()
     }
 
-    suspend fun addAccount(name: String, kind: String, opening: Long, included: Boolean) {
+    suspend fun addAccount(
+        name: String,
+        kind: String,
+        opening: Long,
+        included: Boolean,
+        targetMinor: Long? = null,
+    ): String {
         require(name.isNotBlank()) { "Enter an account name." }
         require(opening in -Money.MAX_MINOR..Money.MAX_MINOR) { "Enter a smaller opening balance." }
         require(kind in ACCOUNT_KINDS) { "Choose an account type." }
+        require(targetMinor == null || targetMinor in 0..Money.MAX_MINOR) {
+            "Enter a smaller target."
+        }
         require(dao.accountCount() < 1000) { "The pilot supports up to 1,000 accounts." }
-        dao.insert(Account(id(), name.trim().take(100), kind, opening, included))
+        val accountId = id()
+        dao.insert(
+            Account(accountId, name.trim().take(100), kind, opening, included, targetMinor)
+        )
+        return accountId
     }
 
     suspend fun post(input: TransactionInput): String = db.withTransaction { postInside(input) }
@@ -373,19 +423,24 @@ class FinanceRepository(private val db: YardDatabase) {
             require(i.kind == "EXPENSE" || transfer)
             val c = dao.commitment(cid) ?: error("Commitment not found.")
             if (c.kind == "SAVINGS") require(transfer) { "Move savings to a protected account." }
-            if (c.kind == "BILL" || c.kind == "DEBT")
-                require(i.kind == "EXPENSE") {
-                    "Bill and debt payments must be recorded as spending."
-                }
+            // A debt payment is both: the interest is spending, the principal moves into the
+            // account that holds the debt. So either leg may settle it.
+            if (c.kind == "BILL")
+                require(i.kind == "EXPENSE") { "Bill payments must be recorded as spending." }
             if (transfer)
                 require(!dao.account(i.toAccountId!!)!!.included) {
                     "Use a protected destination before releasing this reservation."
                 }
             val remaining = c.amountMinor - dao.settled(cid)
-            require(i.amountMinor <= remaining) {
-                "Payment exceeds this commitment. Record extra spending separately."
-            }
-            dao.insert(Settlement(id(), cid, tx, i.amountMinor))
+            require(remaining > 0) { "This payment is already settled in full." }
+            // The amount actually paid is recorded in full. A payment larger than was reserved
+            // releases the reservation and no more; the rest is ordinary spending, counted once.
+            val settled = minOf(i.amountMinor, remaining)
+            dao.insert(Settlement(id(), cid, tx, settled))
+            // Paid less, and that was the whole payment: the occurrence closes at what was paid,
+            // so a bill that came to less stops being chased.
+            if (i.settleRemainder && settled < remaining)
+                dao.update(c.copy(amountMinor = dao.settled(cid)))
         }
         i.goalId?.let { gid ->
             require(transfer)
@@ -402,6 +457,75 @@ class FinanceRepository(private val db: YardDatabase) {
             dao.insert(GoalContribution(id(), gid, tx, contribution))
         }
         return tx
+    }
+
+    /**
+     * One loan instalment, recorded as the two things it is: the interest, which is spending, and
+     * the principal, which moves into the account holding the debt. Both commit together, so a
+     * payment can never land half-recorded.
+     *
+     * [interestMinor] and [principalMinor] are what was actually paid, whatever the schedule said.
+     * Either may be zero: an interest-only payment moves no principal, and a payment on a loan
+     * charging no interest is all principal.
+     */
+    suspend fun payLoanInstalment(
+        key: String,
+        fromAccountId: String,
+        loanAccountId: String,
+        date: LocalDate,
+        interestMinor: Long,
+        principalMinor: Long,
+        description: String,
+        commitmentId: String? = null,
+        interestCategory: String = "Loan interest",
+        settleRemainder: Boolean = false,
+    ): List<String> = db.withTransaction {
+        val loan = dao.account(loanAccountId) ?: error("Choose a valid loan account.")
+        require(loan.kind in ACCOUNT_KINDS && !loan.included) {
+            "A loan payment pays into a protected account."
+        }
+        require(fromAccountId != loanAccountId) { "Choose the account the payment comes from." }
+        require(interestMinor >= 0 && principalMinor >= 0) { "Enter amounts of zero or more." }
+        require(Math.addExact(interestMinor, principalMinor) > 0) {
+            "Enter what you are paying."
+        }
+        val posted = mutableListOf<String>()
+        if (interestMinor > 0)
+            posted +=
+                postInside(
+                    TransactionInput(
+                        "$key:interest",
+                        "EXPENSE",
+                        interestMinor,
+                        date,
+                        description,
+                        interestCategory,
+                        "NEEDS",
+                        fromAccountId,
+                        commitmentId = commitmentId,
+                        // Only the last leg may close a short occurrence, so the principal is
+                        // never shut out by the interest settling first.
+                        settleRemainder = settleRemainder && principalMinor == 0L,
+                    )
+                )
+        if (principalMinor > 0)
+            posted +=
+                postInside(
+                    TransactionInput(
+                        "$key:principal",
+                        "TRANSFER",
+                        principalMinor,
+                        date,
+                        description,
+                        interestCategory,
+                        "NEEDS",
+                        fromAccountId,
+                        loanAccountId,
+                        commitmentId = commitmentId,
+                        settleRemainder = settleRemainder,
+                    )
+                )
+        posted
     }
 
     suspend fun deleteTransaction(id: String) = db.withTransaction {
@@ -506,9 +630,12 @@ class FinanceRepository(private val db: YardDatabase) {
             // One lookup per series instead of one query per occurrence: a weekly bill started
             // years ago would otherwise cost hundreds of queries on every launch.
             val existing = dao.occurrenceKeys("${template.id}@%").toHashSet()
+            val end = template.endDate?.let(LocalDate::parse)
             var date = LocalDate.parse(template.firstDate)
             var count = 0
-            while (date <= horizon || count == 0) {
+            // A series that finishes stops on its last date; one without an end date keeps the
+            // long-standing behaviour of always having at least one occurrence ahead.
+            while ((date <= horizon || (count == 0 && end == null)) && (end == null || date <= end)) {
                 require(count++ < 3000)
                 val occurrence = "${template.id}@$date"
                 if (existing.add(occurrence))
@@ -574,15 +701,381 @@ class FinanceRepository(private val db: YardDatabase) {
         }
     }
 
-    suspend fun addGoal(name: String, target: Long, saved: Long) {
-        require(
-            name.isNotBlank() &&
-                target > 0 &&
-                saved >= 0 &&
-                target <= Money.MAX_MINOR &&
-                saved <= Money.MAX_MINOR
+    suspend fun addGoal(
+        name: String,
+        target: Long,
+        saved: Long,
+        kind: String = "GENERAL",
+        targetDate: LocalDate? = null,
+        accountId: String? = null,
+    ): String = db.withTransaction {
+        validateGoal(name, target, saved, kind, targetDate, accountId)
+        val goalId = id()
+        dao.insert(
+            Goal(
+                goalId,
+                name.trim().take(120),
+                target,
+                saved,
+                kind,
+                targetDate?.toString(),
+                accountId,
+            )
         )
-        dao.insert(Goal(id(), name.trim().take(120), target, saved))
+        goalId
+    }
+
+    private suspend fun validateGoal(
+        name: String,
+        target: Long,
+        saved: Long,
+        kind: String,
+        targetDate: LocalDate?,
+        accountId: String?,
+    ) {
+        require(name.isNotBlank()) { "Enter a goal name." }
+        require(target in 1..Money.MAX_MINOR) { "Enter a target above zero." }
+        require(saved in 0..Money.MAX_MINOR) { "Enter savings of zero or more." }
+        require(kind in GOAL_KINDS) { "Choose what kind of goal this is." }
+        require(targetDate == null || targetDate <= today.plusYears(50)) {
+            "Choose a target date within the next fifty years."
+        }
+        require(accountId == null || dao.account(accountId) != null) { "Choose a valid account." }
+    }
+
+    suspend fun editGoal(
+        id: String,
+        name: String,
+        target: Long,
+        kind: String,
+        targetDate: LocalDate?,
+        accountId: String?,
+    ) = db.withTransaction {
+        val goal = dao.goal(id) ?: error("Goal not found.")
+        validateGoal(name, target, goal.initialSavedMinor, kind, targetDate, accountId)
+        dao.update(
+            goal.copy(
+                name = name.trim().take(120),
+                targetMinor = target,
+                kind = kind,
+                targetDate = targetDate?.toString(),
+                accountId = accountId,
+            )
+        )
+    }
+
+    /** Why a goal cannot be deleted, or null when it can. Recorded savings are never discarded. */
+    suspend fun goalDeleteBlocker(id: String): String? =
+        if (dao.goalContributionCount(id) > 0)
+            "This goal has recorded savings. Delete those transfers first, or rename the goal."
+        else null
+
+    suspend fun deleteGoal(id: String) = db.withTransaction {
+        dao.goal(id) ?: error("Goal not found.")
+        goalDeleteBlocker(id)?.let { throw IllegalArgumentException(it) }
+        // Its items go with it; the transfers that fed it never existed, or it could not be here.
+        dao.deleteGoal(id)
+    }
+
+    /** One thing a purchase goal is being saved for. A blank [itemId] adds a new one. */
+    suspend fun saveGoalItem(
+        goalId: String,
+        itemId: String?,
+        name: String,
+        quantity: String,
+        estimateMinor: Long,
+        productKey: String? = null,
+        purchased: Boolean = false,
+    ): String = db.withTransaction {
+        dao.goal(goalId) ?: error("Goal not found.")
+        require(name.isNotBlank() && name.trim().length <= 120) {
+            "Enter an item name of up to 120 characters."
+        }
+        require(estimateMinor in 0..Money.MAX_MINOR) { "Enter a smaller estimate." }
+        Quantity.parse(quantity)
+        require(productKey == null || productKey.length <= 240) { "Check this item's price link." }
+        val existing = itemId?.takeIf { it.isNotBlank() }?.let { dao.goalItem(it) }
+        require(itemId.isNullOrBlank() || existing != null) { "This item is no longer available." }
+        require(existing == null || existing.goalId == goalId) { "This item belongs to another goal." }
+        require(existing != null || dao.goalItems(goalId).size < 200) {
+            "A goal holds up to 200 items."
+        }
+        val resolved = existing?.id ?: id()
+        dao.put(
+            GoalItem(
+                resolved,
+                goalId,
+                name.trim().take(120),
+                quantity,
+                estimateMinor,
+                productKey,
+                purchased,
+            )
+        )
+        resolved
+    }
+
+    suspend fun deleteGoalItem(id: String) {
+        dao.deleteGoalItem(id)
+    }
+
+    /** The sum of a goal's item estimates, for offering it as the target. */
+    suspend fun goalItemTotalMinor(goalId: String): Long =
+        Money.sum(dao.goalItems(goalId).map { it.estimateMinor })
+
+    suspend fun saveCreditTerms(
+        accountId: String,
+        issuer: String,
+        terms: CreditTerms,
+    ) = db.withTransaction {
+        requireKind(accountId, "CREDIT_CARD")
+        CreditCardMath.validate(terms)
+        require(issuer.trim().length <= 120) { "Use an issuer name of up to 120 characters." }
+        dao.put(
+            CreditAccount(
+                accountId,
+                issuer.trim(),
+                terms.creditLimitMinor,
+                terms.statementDay,
+                terms.paymentDueDay,
+                terms.aprBp,
+                terms.minimumBp,
+                terms.minimumFloorMinor,
+            )
+        )
+    }
+
+    suspend fun saveLoanTerms(accountId: String, lender: String, terms: LoanTerms) =
+        db.withTransaction {
+            requireKind(accountId, "LOAN")
+            LoanMath.validate(terms)
+            require(lender.trim().length <= 120) { "Use a lender name of up to 120 characters." }
+            require(terms.firstPaymentDate in today.minusYears(50)..today.plusYears(50)) {
+                "Choose a first payment date within fifty years."
+            }
+            dao.put(
+                LoanAccount(
+                    accountId,
+                    lender.trim(),
+                    terms.principalMinor,
+                    terms.annualRateBp,
+                    terms.frequency,
+                    terms.termPayments,
+                    terms.instalmentMinor,
+                    terms.firstPaymentDate.toString(),
+                )
+            )
+        }
+
+    suspend fun savePardnaPlan(
+        accountId: String,
+        banker: String,
+        plan: PardnaPlan,
+        notes: String = "",
+    ) = db.withTransaction {
+        requireKind(accountId, "PARDNA")
+        PardnaMath.validate(plan)
+        require(banker.trim().length <= 120) { "Use a banker name of up to 120 characters." }
+        require(notes.length <= 500) { "Keep notes under 500 characters." }
+        require(plan.startDate in today.minusYears(10)..today.plusYears(5)) {
+            "Choose a start date within the last ten years or the next five."
+        }
+        dao.put(
+            PardnaAccount(
+                accountId,
+                banker.trim(),
+                plan.handMinor,
+                plan.frequency,
+                plan.customDays,
+                plan.startDate.toString(),
+                plan.hands,
+                plan.handsHeld,
+                formatDrawPositions(plan.drawPositions),
+                plan.bankerTakesHand,
+                notes.trim(),
+            )
+        )
+        materializePardnaThrows(accountId, plan)
+    }
+
+    /**
+     * A pardna's throws, as the recurring payment they are. Plan, Home, the due badges and the
+     * bill reminder then cover a pardna with no scheduling of their own: each round becomes a
+     * reservation of the throw, settled by the transfer into the pardna account.
+     */
+    private suspend fun materializePardnaThrows(accountId: String, plan: PardnaPlan) {
+        val account = requireNotNull(dao.account(accountId))
+        val id = pardnaTemplateId(accountId)
+        val rounds = PardnaMath.roundDates(plan)
+        val template =
+            BillTemplate(
+                id = id,
+                name = account.name,
+                kind = "SAVINGS",
+                amountMinor = PardnaMath.throwMinor(plan),
+                firstDate = plan.startDate.toString(),
+                frequency = plan.frequency,
+                anchorDay = plan.startDate.dayOfMonth,
+                active = true,
+                bucket = "SAVINGS",
+                category = "Pardna",
+                groupName = "Pardna",
+                notes =
+                    "One throw for each of ${plan.handsHeld} " +
+                        (if (plan.handsHeld == 1) "hand" else "hands") +
+                        " in a ${plan.hands}-hand pardna.",
+                customDays = plan.customDays,
+                deleted = false,
+                endDate = rounds.last().toString(),
+            )
+        // Unpaid rounds are rebuilt from the new plan; rounds already thrown keep their payments.
+        dao.cancelUnpaidSeries("$id@%")
+        if (dao.template(id) == null) dao.insert(template) else dao.update(template)
+        materializeBills()
+    }
+
+    /** One investment or bond inside an investment account. A blank [holdingId] adds a new one. */
+    suspend fun saveHolding(
+        accountId: String,
+        holdingId: String?,
+        kind: String,
+        name: String,
+        reference: String,
+        units: String,
+        costMinor: Long,
+        valueMinor: Long,
+        valueDate: LocalDate,
+        bond: BondTerms? = null,
+    ): String = db.withTransaction {
+        val account = dao.account(accountId) ?: error("Choose a valid account.")
+        require(account.kind == "INVESTMENT" || account.kind == "BOND") {
+            "Holdings belong to an investment or bond account."
+        }
+        require(kind in HoldingKinds.all) { "Choose what kind of holding this is." }
+        require(name.isNotBlank() && name.trim().length <= 120) {
+            "Enter a name of up to 120 characters."
+        }
+        require(reference.length <= 120) { "Use a reference of up to 120 characters." }
+        Quantity.parse(units)
+        require(costMinor in 0..Money.MAX_MINOR && valueMinor in 0..Money.MAX_MINOR) {
+            "Enter smaller amounts."
+        }
+        require(valueDate <= today) { "A valuation cannot be dated in the future." }
+        bond?.let {
+            BondMath.validate(it)
+            require(kind == HoldingKinds.BOND) { "Only a bond holding carries coupon terms." }
+        }
+        val existing = holdingId?.takeIf { it.isNotBlank() }?.let { dao.holding(it) }
+        require(holdingId.isNullOrBlank() || existing != null) {
+            "This holding is no longer available."
+        }
+        require(existing == null || existing.accountId == accountId) {
+            "This holding belongs to another account."
+        }
+        require(existing != null || dao.holdingCount(accountId) < 200) {
+            "An account holds up to 200 holdings."
+        }
+        val resolved = existing?.id ?: id()
+        dao.put(
+            Holding(
+                resolved,
+                accountId,
+                kind,
+                name.trim().take(120),
+                reference.trim(),
+                units,
+                costMinor,
+                valueMinor,
+                valueDate.toString(),
+                bond?.faceValueMinor,
+                bond?.couponRateBp,
+                bond?.frequency,
+                bond?.firstCouponDate?.toString(),
+                bond?.maturityDate?.toString(),
+            )
+        )
+        resolved
+    }
+
+    /** A new valuation for a holding, kept with the date it was read. */
+    suspend fun revalueHolding(id: String, valueMinor: Long, valueDate: LocalDate) =
+        db.withTransaction {
+            val holding = dao.holding(id) ?: error("Holding not found.")
+            require(valueMinor in 0..Money.MAX_MINOR) { "Enter a smaller value." }
+            require(valueDate <= today) { "A valuation cannot be dated in the future." }
+            dao.put(holding.copy(valueMinor = valueMinor, valueDate = valueDate.toString()))
+        }
+
+    suspend fun deleteHolding(id: String) {
+        dao.deleteHolding(id)
+    }
+
+    /** One policy inside an insurance account. A blank [policyId] adds a new one. */
+    suspend fun savePolicy(
+        accountId: String,
+        policyId: String?,
+        insurer: String,
+        policyNumber: String,
+        policyType: String,
+        terms: PolicyTerms,
+        coverageMinor: Long,
+        notes: String = "",
+    ): String = db.withTransaction {
+        requireKind(accountId, "INSURANCE")
+        PolicyMath.validate(terms)
+        require(policyType in PolicyTypes.all) { "Choose the kind of policy." }
+        require(insurer.isNotBlank() && insurer.trim().length <= 120) {
+            "Enter an insurer of up to 120 characters."
+        }
+        require(policyNumber.length <= 120) { "Use a policy number of up to 120 characters." }
+        require(coverageMinor in 0..Money.MAX_MINOR) { "Enter a smaller sum insured." }
+        require(notes.length <= 500) { "Keep notes under 500 characters." }
+        require(
+            terms.nextDueDate == null || terms.nextDueDate in today.minusYears(10)..today.plusYears(50)
+        ) {
+            "Choose a due date within the last ten years or the next fifty."
+        }
+        require(
+            terms.renewalDate == null || terms.renewalDate in today.minusYears(10)..today.plusYears(50)
+        ) {
+            "Choose a renewal date within the last ten years or the next fifty."
+        }
+        val existing = policyId?.takeIf { it.isNotBlank() }?.let { dao.policy(it) }
+        require(policyId.isNullOrBlank() || existing != null) { "This policy is no longer available." }
+        require(existing == null || existing.accountId == accountId) {
+            "This policy belongs to another account."
+        }
+        require(existing != null || dao.policyCount(accountId) < 200) {
+            "An account holds up to 200 policies."
+        }
+        val resolved = existing?.id ?: id()
+        dao.put(
+            InsurancePolicy(
+                resolved,
+                accountId,
+                insurer.trim(),
+                policyNumber.trim(),
+                policyType,
+                terms.premiumMinor,
+                terms.frequency,
+                terms.customDays,
+                terms.nextDueDate?.toString(),
+                terms.renewalDate?.toString(),
+                coverageMinor,
+                terms.graceDays,
+                notes.trim(),
+            )
+        )
+        resolved
+    }
+
+    suspend fun deletePolicy(id: String) {
+        dao.deletePolicy(id)
+    }
+
+    private suspend fun requireKind(accountId: String, kind: String) {
+        val account = dao.account(accountId) ?: error("Choose a valid account.")
+        require(account.kind == kind) { "These settings need a ${kind.lowercase()} account." }
     }
 
     suspend fun saveDraft(raw: String, imageRef: String?, fingerprint: String): String {
@@ -869,8 +1362,14 @@ class FinanceRepository(private val db: YardDatabase) {
         included: Boolean,
         kind: String? = null,
         openingMinor: Long? = null,
+        targetMinor: Long? = null,
+        /** False keeps the stored target; true applies [targetMinor], null included. */
+        changeTarget: Boolean = false,
     ) {
         val account = dao.account(id) ?: error("Account not found.")
+        require(targetMinor == null || targetMinor in 0..Money.MAX_MINOR) {
+            "Enter a smaller target."
+        }
         require(name.isNotBlank()) { "Enter an account name." }
         val newKind = kind ?: account.kind
         require(newKind in ACCOUNT_KINDS) { "Choose an account type." }
@@ -886,8 +1385,19 @@ class FinanceRepository(private val db: YardDatabase) {
                 kind = newKind,
                 openingMinor = opening,
                 included = included,
+                targetMinor = if (changeTarget) targetMinor else account.targetMinor,
             )
         )
+        // Terms belong to the kind that asked for them; changing the kind clears the ones that no
+        // longer apply rather than leaving a loan's rate on a savings account.
+        if (newKind != account.kind) clearTermsFor(id, newKind)
+    }
+
+    /** Removes the type detail that an account of [kind] has no use for. */
+    private suspend fun clearTermsFor(accountId: String, kind: String) {
+        if (kind != "CREDIT_CARD") dao.deleteCredit(accountId)
+        if (kind != "LOAN") dao.deleteLoan(accountId)
+        if (kind != "PARDNA") dao.deletePardna(accountId)
     }
 
     /** Why an account cannot be deleted, or null when it can. */
@@ -896,6 +1406,10 @@ class FinanceRepository(private val db: YardDatabase) {
             dao.accountCount() <= 1 -> "Keep at least one account."
             dao.entryCount(id) > 0 ->
                 "This account has records. Delete them first, or keep the account and rename it."
+            dao.holdingCount(id) > 0 ->
+                "This account holds investments. Remove them first, or keep the account and rename it."
+            dao.policyCount(id) > 0 ->
+                "This account holds policies. Remove them first, or keep the account and rename it."
             else -> null
         }
 
@@ -908,7 +1422,16 @@ class FinanceRepository(private val db: YardDatabase) {
         accountDeleteBlocker(id)?.let { throw IllegalArgumentException(it) }
         dao.unassignCommitments(id)
         dao.unassignBillTemplates(id)
+        dao.unassignTemplateLiability(id)
+        dao.unassignGoals(id)
         dao.deleteAccountLimits(id)
+        // A pardna's throws belong to the pardna, so they go with it. The account has no records,
+        // or it could not be deleted, so no throw has been paid.
+        pardnaTemplateId(id).let { series ->
+            dao.cancelUnpaidSeries("$series@%")
+            dao.deleteTemplate(series)
+        }
+        // Terms, holdings and policies cascade with the account; goals and plans only lose the link.
         dao.deleteAccount(id)
     }
 
@@ -974,7 +1497,51 @@ class FinanceRepository(private val db: YardDatabase) {
     }
 
     companion object {
-        val ACCOUNT_KINDS = listOf("CASH", "CURRENT", "SAVINGS", "WALLET")
+        val ACCOUNT_KINDS =
+            listOf(
+                "CASH",
+                "CURRENT",
+                "SAVINGS",
+                "WALLET",
+                "EMERGENCY",
+                "CREDIT_CARD",
+                "LOAN",
+                "PARDNA",
+                "INVESTMENT",
+                "BOND",
+                "INSURANCE",
+            )
+
+        /** Kinds whose money is not everyday spending, so a new one starts protected. */
+        val PROTECTED_KINDS =
+            setOf(
+                "SAVINGS",
+                "EMERGENCY",
+                "CREDIT_CARD",
+                "LOAN",
+                "PARDNA",
+                "INVESTMENT",
+                "BOND",
+                "INSURANCE",
+            )
+
+        /** Kinds whose balance is money owed rather than money held. */
+        val LIABILITY_KINDS = setOf("CREDIT_CARD", "LOAN")
+
+        val GOAL_KINDS = listOf("GENERAL", "PURCHASE")
+
+        /**
+         * The one recurring payment that carries a pardna's throws. A deterministic id keeps
+         * exactly one series per pardna, so saving a plan again replaces its unpaid rounds
+         * instead of adding a second set.
+         */
+        fun pardnaTemplateId(accountId: String) = "pardna:$accountId"
+
+        /** The pardna account a throw pays into, or null when this is not a pardna's series. */
+        fun pardnaAccountId(templateId: String) =
+            templateId.removePrefix("pardna:").takeIf {
+                it != templateId && it.isNotBlank()
+            }
 
         fun id() = UUID.randomUUID().toString()
 

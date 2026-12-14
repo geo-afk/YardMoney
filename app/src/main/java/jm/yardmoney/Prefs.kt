@@ -24,6 +24,9 @@ internal object Prefs {
     const val RECEIPT_BACKGROUND = "receiptBackground"
     const val RECEIPT_SYNC = "receiptSync"
 
+    /** How one section draws its chart. Each section keeps its own, under its own name. */
+    fun chartStyle(section: String) = "chartStyle_$section"
+
     // Keys in NAVIGATION
     const val ACCOUNT_SCOPE = "account_scope"
     const val NAV_TABS = "nav_tabs"

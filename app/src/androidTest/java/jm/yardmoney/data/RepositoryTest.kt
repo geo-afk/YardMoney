@@ -245,11 +245,151 @@ class RepositoryTest {
     }
 
     @Test
-    fun excessBillPaymentIsAtomic() = runBlocking {
+    fun payingMoreThanWasReservedReleasesItOnceAndSpendsTheRest() = runBlocking {
+        // J$10 reserved, J$100 actually paid: what matters for a loan or a metered bill.
         repo.addCommitment("Bill", "BILL", 1000, repo.today)
         val c = repo.snapshot.first().ledger.commitments.single().commitment
-        fails { repo.post(expense(commit = c.id)) }
-        assertEquals(100000L, repo.snapshot.first().ledger.accounts.single().balanceMinor)
+        repo.post(expense(commit = c.id))
+        val state = repo.snapshot.first()
+        // The whole payment leaves the account and the whole payment is spending.
+        assertEquals(90000L, state.ledger.accounts.single().balanceMinor)
+        assertEquals(10000L, state.ledger.transactions.single { it.kind == "EXPENSE" }.amountMinor)
+        assertEquals(10000L, Money.sum(state.splits.map { it.amountMinor }))
+        // The reservation is released, and only by what was reserved: never counted twice.
+        val row = state.ledger.commitments.single()
+        assertEquals(0L, row.remainingMinor)
+        assertEquals(1000L, row.fulfilledMinor)
+    }
+
+    @Test
+    fun payingLessLeavesTheRestReservedUnlessItWasTheWholePayment() = runBlocking {
+        repo.addCommitment("Light bill", "BILL", 20000, repo.today)
+        val first = repo.snapshot.first().ledger.commitments.single().commitment
+        repo.post(expense("part", 8000, first.id))
+        assertEquals(12000L, repo.snapshot.first().ledger.commitments.single().remainingMinor)
+        // The bill came to less than planned, and that was all of it.
+        repo.post(
+            TransactionInput(
+                "rest",
+                "EXPENSE",
+                5000,
+                today,
+                "Light bill",
+                "Utilities",
+                "NEEDS",
+                cash,
+                commitmentId = first.id,
+                settleRemainder = true,
+            )
+        )
+        val row = repo.snapshot.first().ledger.commitments.single()
+        assertEquals(0L, row.remainingMinor)
+        assertEquals(13000L, row.fulfilledMinor)
+        // The occurrence now stands at what was actually paid, so nothing is still chased.
+        assertEquals(13000L, row.commitment.amountMinor)
+    }
+
+    @Test
+    fun aSettledPaymentTakesNoFurtherPayment() = runBlocking {
+        repo.addCommitment("Bill", "BILL", 1000, repo.today)
+        val c = repo.snapshot.first().ledger.commitments.single().commitment
+        repo.post(expense("first", 1000, c.id))
+        fails { repo.post(expense("second", 1000, c.id)) }
+        assertEquals(1000L, repo.snapshot.first().ledger.commitments.single().fulfilledMinor)
+    }
+
+    @Test
+    fun aLoanPaymentSpendsItsInterestAndMovesTheRestAgainstTheDebt() = runBlocking {
+        val loan = repo.addAccount("Car loan", "LOAN", -60_000_000, false)
+        repo.saveLoanTerms(
+            loan,
+            "Credit union",
+            LoanTerms(60_000_000, 1_200, "MONTHLY", 24, 0, repo.today),
+        )
+        repo.post(
+            TransactionInput("top-up", "INCOME", 5_000_000, today, "Pay", "Salary", "NEEDS", cash)
+        )
+        val posted =
+            repo.payLoanInstalment(
+                "instalment-1",
+                cash,
+                loan,
+                today,
+                interestMinor = 600_000,
+                principalMinor = 2_224_409,
+                description = "Car loan",
+            )
+        assertEquals(2, posted.size)
+        val state = repo.snapshot.first()
+        // The debt falls by the principal only; the interest is gone, not owed.
+        assertEquals(
+            -57_775_591L,
+            state.ledger.accounts.single { it.account.id == loan }.balanceMinor,
+        )
+        // The whole instalment leaves the account it was paid from.
+        assertEquals(
+            100000L + 5_000_000L - 600_000L - 2_224_409L,
+            state.ledger.accounts.single { it.account.id == cash }.balanceMinor,
+        )
+        // Only the interest is spending. The principal is a movement, never an expense.
+        assertEquals(600_000L, Money.sum(state.splits.map { it.amountMinor }))
+        assertEquals(
+            1,
+            state.ledger.transactions.count { it.kind == "EXPENSE" && it.amountMinor == 600_000L },
+        )
+        assertEquals(
+            1,
+            state.ledger.transactions.count {
+                it.kind == "TRANSFER" && it.amountMinor == 2_224_409L
+            },
+        )
+    }
+
+    @Test
+    fun aLoanPaymentSettlesItsReservationFromBothItsLegs() = runBlocking {
+        val loan = repo.addAccount("Car loan", "LOAN", -60_000_000, false)
+        repo.post(
+            TransactionInput("top-up", "INCOME", 5_000_000, today, "Pay", "Salary", "NEEDS", cash)
+        )
+        repo.addCommitment("Car loan", "DEBT", 2_824_409, repo.today)
+        val c = repo.snapshot.first().ledger.commitments.single().commitment
+        repo.payLoanInstalment(
+            "instalment-1",
+            cash,
+            loan,
+            today,
+            interestMinor = 600_000,
+            principalMinor = 2_224_409,
+            description = "Car loan",
+            commitmentId = c.id,
+        )
+        val row = repo.snapshot.first().ledger.commitments.single()
+        // Both legs together release the reservation exactly once.
+        assertEquals(2_824_409L, row.fulfilledMinor)
+        assertEquals(0L, row.remainingMinor)
+    }
+
+    @Test
+    fun anInterestOnlyPaymentMovesNoPrincipalAndAPaymentNeedsAnAmount() = runBlocking {
+        val loan = repo.addAccount("Car loan", "LOAN", -60_000_000, false)
+        val posted =
+            repo.payLoanInstalment(
+                "interest-only",
+                cash,
+                loan,
+                today,
+                interestMinor = 600_000,
+                principalMinor = 0,
+                description = "Car loan",
+            )
+        assertEquals(1, posted.size)
+        assertEquals(
+            -60_000_000L,
+            repo.snapshot.first().ledger.accounts.single { it.account.id == loan }.balanceMinor,
+        )
+        fails { repo.payLoanInstalment("empty", cash, loan, today, 0, 0, "Car loan") }
+        // A payment into the account it came from is not a payment at all.
+        fails { repo.payLoanInstalment("same", loan, loan, today, 0, 1000, "Car loan") }
     }
 
     @Test
@@ -586,5 +726,153 @@ class RepositoryTest {
         }
         fails { repo.deleteTransaction(deposit) }
         assertEquals(6000L, repo.snapshot.first().ledger.goals.single().savedMinor)
+    }
+
+    @Test
+    fun aPardnaPlanBecomesItsThrowsAndStopsWhenTheCycleEnds() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500_000,
+                frequency = "WEEKLY",
+                startDate = repo.today,
+                hands = 6,
+                handsHeld = 1,
+                drawPositions = listOf(3),
+            )
+        repo.savePardnaPlan(account, "Miss Pearl", plan)
+        val series = FinanceRepository.pardnaTemplateId(account)
+        val data = repo.snapshot.first()
+        val template = data.templates.single { it.id == series }
+        // The throws are an ordinary recurring payment, so Plan and the reminder cover them.
+        assertEquals(500_000L, template.amountMinor)
+        assertEquals("SAVINGS", template.kind)
+        assertEquals("Pardna", template.groupName)
+        // The series ends with the last round rather than running on for ever.
+        assertEquals(repo.today.plusWeeks(5).toString(), template.endDate)
+        val rounds =
+            data.ledger.commitments.filter { it.commitment.occurrenceKey.startsWith("$series@") }
+        assertEquals(6, rounds.size)
+        assertEquals(repo.today.toString(), rounds.minOf { it.commitment.dueDate!! })
+        assertEquals(repo.today.plusWeeks(5).toString(), rounds.maxOf { it.commitment.dueDate!! })
+        // Running it again adds nothing: one pardna keeps one series.
+        repo.materializeBills()
+        assertEquals(
+            6,
+            repo.snapshot
+                .first()
+                .ledger
+                .commitments
+                .count { it.commitment.occurrenceKey.startsWith("$series@") },
+        )
+    }
+
+    @Test
+    fun aThrowIsATransferIntoThePardnaThatReleasesItsRound() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500_000,
+                frequency = "WEEKLY",
+                startDate = repo.today,
+                hands = 6,
+                handsHeld = 1,
+                drawPositions = listOf(3),
+            )
+        repo.savePardnaPlan(account, "Miss Pearl", plan)
+        val series = FinanceRepository.pardnaTemplateId(account)
+        val round =
+            repo.snapshot
+                .first()
+                .ledger
+                .commitments
+                .first { it.commitment.occurrenceKey == "$series@${repo.today}" }
+                .commitment
+        repo.post(
+            TransactionInput(
+                "throw-1",
+                "TRANSFER",
+                500_000,
+                repo.today,
+                "Pardna throw",
+                "Pardna",
+                "SAVINGS",
+                cash,
+                account,
+                commitmentId = round.id,
+            )
+        )
+        val after = repo.snapshot.first()
+        assertEquals(500_000L, after.ledger.accounts.single { it.account.id == account }.balanceMinor)
+        assertEquals(
+            0L,
+            after.ledger.commitments.first { it.commitment.id == round.id }.remainingMinor,
+        )
+        // A throw is money moved, never spending, so no split is written for it.
+        assertTrue(after.splits.none { it.category == "Pardna" })
+    }
+
+    @Test
+    fun savingAPardnaPlanAgainRebuildsOnlyItsUnthrownRounds() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        val plan =
+            PardnaPlan(
+                handMinor = 500_000,
+                frequency = "WEEKLY",
+                startDate = repo.today,
+                hands = 6,
+                handsHeld = 1,
+                drawPositions = listOf(3),
+            )
+        repo.savePardnaPlan(account, "Miss Pearl", plan)
+        val series = FinanceRepository.pardnaTemplateId(account)
+        val round =
+            repo.snapshot
+                .first()
+                .ledger
+                .commitments
+                .first { it.commitment.occurrenceKey == "$series@${repo.today}" }
+                .commitment
+        repo.post(
+            TransactionInput(
+                "throw-1",
+                "TRANSFER",
+                500_000,
+                repo.today,
+                "Pardna throw",
+                "Pardna",
+                "SAVINGS",
+                cash,
+                account,
+                commitmentId = round.id,
+            )
+        )
+        // A bigger hand, and one more round: the throw already made keeps its payment.
+        repo.savePardnaPlan(account, "Miss Pearl", plan.copy(handMinor = 600_000, hands = 7))
+        val after = repo.snapshot.first()
+        val rounds =
+            after.ledger.commitments.filter { it.commitment.occurrenceKey.startsWith("$series@") }
+        assertEquals(500_000L, rounds.single { it.commitment.id == round.id }.fulfilledMinor)
+        assertEquals(7, rounds.size)
+        assertEquals(600_000L, after.templates.single { it.id == series }.amountMinor)
+    }
+
+    @Test
+    fun deletingAPardnaTakesItsThrowsWithIt() = runBlocking {
+        val account = repo.addAccount("Christmas pardna", "PARDNA", 0, false)
+        repo.savePardnaPlan(
+            account,
+            "Miss Pearl",
+            PardnaPlan(500_000, "WEEKLY", repo.today, 6, 1, listOf(3)),
+        )
+        val series = FinanceRepository.pardnaTemplateId(account)
+        assertTrue(repo.snapshot.first().templates.any { it.id == series })
+        repo.deleteAccount(account)
+        val after = repo.snapshot.first()
+        assertTrue(after.templates.none { it.id == series })
+        assertTrue(
+            after.ledger.commitments.none { it.commitment.occurrenceKey.startsWith("$series@") }
+        )
+        assertTrue(after.accountTypes.pardnas.none { it.accountId == account })
     }
 }

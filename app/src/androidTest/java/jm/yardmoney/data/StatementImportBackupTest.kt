@@ -38,8 +38,11 @@ class StatementImportBackupTest {
             val clear=BackupCipher.decrypt(current,password())
             val json=try { JSONObject(clear.toString(Charsets.UTF_8)) } finally { clear.fill(0) }
             json.put("version",4)
-            // A real version-4 backup predates import metadata (v5) and recurring groups (v7).
-            listOf("import_batches","import_records","import_mappings","recurring_groups").forEach { json.remove(it) }
+            // A real version-4 backup predates import metadata (v5), recurring groups (v7) and
+            // everything the account types added (v8).
+            listOf("import_batches","import_records","import_mappings","recurring_groups",
+                "account_credit","account_loan","pardna_plans","holdings","insurance_policies","goal_items")
+                .forEach { json.remove(it) }
             val legacyClear=json.toString().toByteArray(Charsets.UTF_8)
             val legacy=try { BackupCipher.encrypt(legacyClear,password()) } finally { legacyClear.fill(0) }
             backup.restore(legacy,password())

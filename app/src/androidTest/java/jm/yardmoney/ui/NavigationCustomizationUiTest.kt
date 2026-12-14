@@ -35,12 +35,7 @@ class NavigationCustomizationUiTest {
             compose.setContent {
                 YardTheme {
                     Box(Modifier.width(400.dp)) {
-                        MoneyNavigation(
-                            "Home",
-                            { selected = it },
-                            {},
-                            tabs = rememberNavigationTabs(),
-                        )
+                        MoneyNavigation("Home", { selected = it }, tabs = rememberNavigationTabs())
                     }
                 }
             }
@@ -115,7 +110,7 @@ class NavigationCustomizationUiTest {
         val tabs = listOf("Home", "Activity", "Plan", "Shop", "More", "Insights", "Search")
         compose.setContent {
             YardTheme {
-                Box(Modifier.width(360.dp)) { MoneyNavigation("Search", {}, {}, tabs = tabs) }
+                Box(Modifier.width(360.dp)) { MoneyNavigation("Search", {}, tabs = tabs) }
             }
         }
         compose.onNodeWithContentDescription("Search").assertIsDisplayed().assertIsSelected()
@@ -165,17 +160,13 @@ class NavigationCustomizationUiTest {
                                 NavigationPreferences()
                                 Button(onClick = { preview = true }) { Text("Preview navigation") }
                             } else
-                                MoneyNavigation(
-                                    "Home",
-                                    { selected = it },
-                                    {},
-                                    tabs = tabs,
-                                )
+                                MoneyNavigation("Home", { selected = it }, tabs = tabs)
                         }
                     }
                 }
             }
-            compose.onNode(hasText("Quick Add") and isToggleable()).performScrollTo().performClick()
+            // Free a slot by dropping a default tab, then add the two this test wants.
+            compose.onNode(hasText("Shop") and isToggleable()).performScrollTo().performClick()
             compose
                 .onNode(hasText("Insights") and isToggleable())
                 .performScrollTo()

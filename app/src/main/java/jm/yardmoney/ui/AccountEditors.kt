@@ -15,14 +15,6 @@ import jm.yardmoney.data.Profile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val accountKindLabels =
-    mapOf(
-        "CASH" to "Cash",
-        "CURRENT" to "Current (chequing)",
-        "SAVINGS" to "Savings",
-        "WALLET" to "Mobile wallet",
-    )
-
 internal val payFrequencyLabels =
     mapOf(
         "WEEKLY" to "Weekly",
@@ -32,8 +24,6 @@ internal val payFrequencyLabels =
         "IRREGULAR" to "Irregular",
     )
 
-internal fun accountKindLabel(kind: String) = accountKindLabels[kind] ?: kind.lowercase()
-
 /** Every setting of one money account: name, type, opening balance, spendable, and delete. */
 @Composable
 internal fun AccountEditor(
@@ -41,6 +31,7 @@ internal fun AccountEditor(
     row: AccountBalance,
     busy: Boolean,
     close: () -> Unit,
+    openRoute: (String) -> Unit = {},
     delete: () -> Unit,
 ) {
     val account = row.account
@@ -48,13 +39,23 @@ internal fun AccountEditor(
     var kind by rememberSaveable { mutableStateOf(account.kind) }
     var opening by rememberSaveable { mutableStateOf(Money.input(account.openingMinor)) }
     var included by rememberSaveable { mutableStateOf(account.included) }
+    var target by
+        rememberSaveable { mutableStateOf(account.targetMinor?.let(Money::input) ?: "") }
     val openingMinor = runCatching { Money.parse(opening.ifBlank { "0" }, true) }.getOrNull()
+    val targetMinor =
+        if (target.isBlank()) null else runCatching { Money.parse(target) }.getOrNull()
+    val targetValid = target.isBlank() || targetMinor != null
     val dirty =
         name != account.name ||
             kind != account.kind ||
             openingMinor != account.openingMinor ||
-            included != account.included
-    val canSave = name.isNotBlank() && openingMinor != null && kind in FinanceRepository.ACCOUNT_KINDS
+            included != account.included ||
+            target != (account.targetMinor?.let(Money::input) ?: "")
+    val canSave =
+        name.isNotBlank() &&
+            openingMinor != null &&
+            targetValid &&
+            kind in FinanceRepository.ACCOUNT_KINDS
     // The balance preview follows the opening balance while it is being edited.
     val balancePreview = openingMinor?.let { row.balanceMinor - account.openingMinor + it }
     val deleteBlocker by
@@ -71,28 +72,82 @@ internal fun AccountEditor(
         canSave,
         {
             model.act(close) {
-                model.repo.editAccount(account.id, name, included, kind, openingMinor ?: 0)
+                model.repo.editAccount(
+                    account.id,
+                    name,
+                    included,
+                    kind,
+                    openingMinor ?: 0,
+                    targetMinor,
+                    changeTarget = true,
+                )
             }
         },
         close,
         dirty = dirty,
         keyValue = account.id,
     ) {
-        MoneyEntrySection("Balance") {
+        MoneyEntrySection(accountBalanceLabel(kind)) {
             Text(
-                Money.format(balancePreview ?: row.balanceMinor),
+                Money.format(accountDisplayMinor(kind, balancePreview ?: row.balanceMinor)),
                 style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                if (included) "Counts towards safe to spend" else "Protected from everyday spending",
+                accountBalanceNote(
+                    account.copy(kind = kind, included = included, targetMinor = targetMinor),
+                    balancePreview ?: row.balanceMinor,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         MoneyEntrySection("Details") {
             Field("Account name", name) { name = it }
-            DropdownField("Account type", kind, accountKindLabels) { kind = it }
+            AccountKindPicker(kind) { kind = it }
+            if (kind != account.kind)
+                Text(
+                    "Changing the type clears the terms the old type carried. Records and balance stay.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
         }
+        accountTermsRoute(kind, account.id)?.let { route ->
+            if (kind == account.kind)
+                MoneyEntrySection(
+                    when (kind) {
+                        "CREDIT_CARD" -> "Card terms"
+                        "LOAN" -> "Loan terms"
+                        else -> "Pardna plan"
+                    }
+                ) {
+                    Text(
+                        when (kind) {
+                            "CREDIT_CARD" ->
+                                "The limit, statement and due days, interest rate and minimum payment."
+                            "LOAN" ->
+                                "What was borrowed, the rate, the instalment and when payments fall due."
+                            else ->
+                                "The banker, the hand, how often you throw and when your hand comes round."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(
+                        onClick = { openRoute(route) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text("Edit these terms")
+                    }
+                }
+        }
+        if (kind == "EMERGENCY")
+            MoneyEntrySection("Target") {
+                MoneyField("Target (J$)", target) { target = it }
+                Text(
+                    "How big you want this fund to be. Leave it blank for no target.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         MoneyEntrySection("Spending") {
             DropdownField(
                 "Safe to spend",
@@ -109,10 +164,13 @@ internal fun AccountEditor(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        MoneyEntrySection("Opening balance") {
+        MoneyEntrySection(if (isLiabilityKind(kind)) "Starting balance" else "Opening balance") {
             Field("Opening balance (J$)", opening) { opening = it }
             Text(
-                "The amount in the account before your first YardMoney record. Changing it moves the current balance by the same amount.",
+                if (isLiabilityKind(kind))
+                    "What was already owed before your first YardMoney record. Enter it as a negative amount, such as −45000."
+                else
+                    "The amount in the account before your first YardMoney record. Changing it moves the current balance by the same amount.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
