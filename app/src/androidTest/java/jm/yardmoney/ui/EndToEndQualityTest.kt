@@ -115,8 +115,10 @@ class EndToEndQualityTest {
         awaitText("New shopping list")
         compose.onNodeWithContentDescription("Account details").performClick()
         compose.onNodeWithText("Add account").performScrollTo().performClick()
+        // Type first: the questions that follow are the savings account's own.
+        compose.onNodeWithTag("New account SAVINGS").performScrollTo().performClick()
         field("Name").performTextInput("Savings 🏦")
-        field("Opening balance (J$)").performTextReplacement("0")
+        field("Saved so far (J$)").performTextReplacement("0")
         closeSoftKeyboard()
         compose.onNodeWithText("Save account").performClick()
         compose.waitUntil(10000) { runBlocking { app.repository.dao.readAccounts().size == 2 } }

@@ -87,4 +87,14 @@ class RecordChoicesTest {
         assertEquals("Expense", recordTitle("EXPENSE", null))
         assertEquals("Fix balance", recordTitle("ADJUSTMENT", "CASH"))
     }
+
+    @Test
+    fun newAccountsAskInTheirOwnWordsAndStoreOwedAmountsAsNegative() {
+        assertEquals("Still owed (J$)", openingLabel("LOAN"))
+        assertEquals("Saved so far (J$)", openingLabel("SAVINGS"))
+        assertEquals("Balance today (J$)", openingLabel("CURRENT"))
+        assertEquals(-45000L, openingMinorFor("LOAN", 45000))
+        assertEquals(-45000L, openingMinorFor("CREDIT_CARD", -45000))
+        assertEquals(45000L, openingMinorFor("SAVINGS", 45000))
+    }
 }

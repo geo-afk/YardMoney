@@ -358,7 +358,7 @@ private fun MainPages(
                             it.account.kind == "SAVINGS"
                         }
                     )
-                        "account"
+                        "account:SAVINGS"
                     else "transaction"
             }
             route == "quickAdd" -> quickAdd = true
@@ -379,7 +379,9 @@ private fun MainPages(
                                     it.account.kind != "CASH"
                                 })
                     )
-                        "account"
+                        if (latestData.ledger.accounts.none { it.account.kind == "CASH" })
+                            "account:CASH"
+                        else "account:CURRENT"
                     else "transaction"
             }
             route.startsWith("repeat:") -> {
