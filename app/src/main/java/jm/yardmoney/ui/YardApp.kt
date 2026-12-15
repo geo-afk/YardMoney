@@ -285,6 +285,14 @@ private fun MainPages(
                     fun openPage(route: String) {
                         when {
                             route == "settings" -> tab = "Settings"
+                            route.startsWith("tab:") -> tab = route.substringAfter(':')
+                            route == "income" -> {
+                                cashOut = false
+                                payCommitId = null
+                                txKind = "INCOME"
+                                quickDraftValues = null
+                                form = "transaction"
+                            }
                             route == "accounts" -> tab = "Accounts"
                             route == "activity" -> tab = "Activity"
                             route.startsWith("pay:") -> {
@@ -456,7 +464,10 @@ private fun MainPages(
                     }
                     key(scope, destination) {
                         when (destination) {
-                            "Home" -> DashboardPage(view, model.repo.today, scope, ::openPage)
+                            "Home" ->
+                                if (scopeKind != null && accountFamily(scopeKind) != AccountFamily.EVERYDAY)
+                                    AccountHome(data, view, model.repo.today, ::openPage)
+                                else DashboardPage(view, model.repo.today, scope, ::openPage)
                             "Activity" ->
                                 ActivityPage(view, model.repo.today, ::openPage) { draftId = it }
                             "Plan" ->

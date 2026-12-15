@@ -352,7 +352,7 @@ internal fun DashboardPage(
         }
         // Four across normally; two by two at large text, so no label breaks mid-word.
         val actions: List<@Composable (Modifier) -> Unit> =
-            listOf(
+            listOf<@Composable (Modifier) -> Unit>(
                 { m ->
                     HomeAction(
                         "Quick add",
@@ -604,7 +604,7 @@ private fun homeBillIcon(name: String): ImageVector =
     }
 
 @Composable
-private fun HomeAction(
+internal fun HomeAction(
     label: String,
     icon: ImageVector,
     color: Color,

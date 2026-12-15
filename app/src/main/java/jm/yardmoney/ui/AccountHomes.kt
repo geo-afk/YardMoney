@@ -1,0 +1,626 @@
+package jm.yardmoney.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import jm.yardmoney.core.*
+import jm.yardmoney.data.*
+
+/*
+ * The home screen of one account that is not everyday money. Every home has the same frame (a hero
+ * card in the account's colour answering the question that account is for, a row of actions that
+ * fit it, then its sections) and different contents. The sections reuse the account's detail panel
+ * and payment schedule, so every figure is worked out in exactly one place.
+ */
+
+private val HeroInk = Color(0xFF06291D)
+
+/** What the hero card says: a label, the one figure that matters, and a line under it. */
+internal data class AccountHero(
+    val label: String,
+    val figure: String,
+    val detail: String,
+    /** 0–1 for a progress bar under the figure, when the account has one. */
+    val progress: Float? = null,
+)
+
+/** One button in the home's action row and the route it opens. */
+internal data class AccountAction(val label: String, val icon: ImageVector, val route: String)
+
+@Composable
+internal fun AccountHome(
+    all: FinanceSnapshot,
+    view: FinanceSnapshot,
+    today: LocalDate,
+    open: (String) -> Unit,
+) {
+    val row = view.ledger.accounts.singleOrNull() ?: return
+    val account = row.account
+    val family = accountFamily(account.kind)
+    val hero = remember(view, all, today) { accountHero(all, view, row, today) }
+    val actions = accountActions(all, row, today)
+    Page {
+        AccountHeroCard(hero, accountAccent(account.kind))
+        val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(perRow).forEach { line ->
+                Row(Modifier.fillMaxWidth()) {
+                    line.forEach { action ->
+                        HomeAction(
+                            action.label,
+                            action.icon,
+                            accountAccent(account.kind),
+                            Modifier.weight(1f),
+                        ) {
+                            open(action.route)
+                        }
+                    }
+                    repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        when (family) {
+            AccountFamily.SAVINGS -> {
+                SavingsShare(all, today, open)
+                AccountGoals(all, view, account.id, today, open)
+            }
+            AccountFamily.EMERGENCY -> {
+                AccountTypeDetail(view, row, today, open)
+                EmergencyTopUp(all, row, today)
+            }
+            AccountFamily.CARD -> {
+                AccountTypeDetail(view, row, today, open)
+                CardCycleSpending(all, view, row)
+            }
+            AccountFamily.LOAN -> {
+                LoanExtraPayment(all, row, today)
+                AccountTypeDetail(view, row, today, open)
+            }
+            AccountFamily.PARDNA -> {
+                PardnaRounds(all, row, today)
+                AccountTypeDetail(view, row, today, open)
+            }
+            else -> AccountTypeDetail(view, row, today, open)
+        }
+        if (family != AccountFamily.SAVINGS && family != AccountFamily.EMERGENCY)
+            AccountSchedule(all, account.id, today, open, "Coming up")
+        val recent = view.ledger.transactions.sortedByDescending { it.date }.take(5)
+        if (recent.isNotEmpty()) {
+            HomeSectionTitle("Latest", "${view.ledger.transactions.size} records")
+            TransactionRows(recent, view) { open("editTx:$it") }
+            TextButton(onClick = { open("activity") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("See all records")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountHeroCard(hero: AccountHero, accent: Color) {
+    Card(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            contentDescription = "${hero.label}: ${hero.figure}. ${hero.detail}"
+        },
+        shape = RoundedCornerShape(32.dp),
+        colors = CardDefaults.cardColors(containerColor = accent, contentColor = HeroInk),
+    ) {
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(hero.label, style = MaterialTheme.typography.titleMedium)
+            Text(
+                hero.figure,
+                fontSize = 44.sp,
+                lineHeight = 50.sp,
+                fontFamily = PlanDisplayFont,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(hero.detail, style = MaterialTheme.typography.bodyMedium)
+            hero.progress?.let { progress ->
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(10.dp),
+                    color = HeroInk,
+                    trackColor = HeroInk.copy(alpha = .22f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
+        }
+    }
+}
+
+/** The figure each kind of account is for, worked out from its balance and terms. */
+internal fun accountHero(
+    all: FinanceSnapshot,
+    view: FinanceSnapshot,
+    row: AccountBalance,
+    today: LocalDate,
+): AccountHero {
+    val account = row.account
+    val types = all.accountTypes
+    return when (accountFamily(account.kind)) {
+        AccountFamily.SAVINGS -> {
+            val monthStart = today.withDayOfMonth(1).toString()
+            val thisMonth =
+                view.ledger.transactions.filter { it.date >= monthStart }.map { it.id }.toSet()
+            val month =
+                Money.sum(
+                    all.accountEntries
+                        .filter { it.accountId == account.id && it.transactionId in thisMonth }
+                        .map { it.signedMinor }
+                )
+            AccountHero(
+                "Saved",
+                Money.format(row.balanceMinor),
+                (if (month >= 0) "+" else "−") +
+                    Money.format(kotlin.math.abs(month)) +
+                    " this month",
+            )
+        }
+        AccountFamily.EMERGENCY -> {
+            val monthly = averageMonthlySpend(all, today)
+            val covered = SavingsTargets.monthsCoveredTenths(row.balanceMinor, monthly)
+            val target = account.targetMinor
+            AccountHero(
+                "If income stopped, this covers",
+                covered?.let { "${it / 10}.${it % 10} months" } ?: Money.format(row.balanceMinor),
+                listOfNotNull(
+                        Money.format(row.balanceMinor) + " set aside",
+                        target?.let { "target ${Money.format(it)}" },
+                    )
+                    .joinToString(" · "),
+                target?.takeIf { it > 0 }?.let { row.balanceMinor.toFloat() / it },
+            )
+        }
+        AccountFamily.CARD -> {
+            val owed = owedMinor(row.balanceMinor)
+            val credit = types.credit(account.id)?.terms()
+            if (credit == null)
+                AccountHero(
+                    "Owed on the card",
+                    Money.format(owed),
+                    "Add the card's terms to see its limit and due date.",
+                )
+            else {
+                val statement = CreditCardMath.onDayFrom(jamaicaToday(), credit.statementDay)
+                val due = CreditCardMath.onDayFrom(statement, credit.paymentDueDay)
+                AccountHero(
+                    "Owed on the card",
+                    Money.format(owed),
+                    "${ChartPercent.of(owed, credit.creditLimitMinor)} of the ${Money.format(credit.creditLimitMinor)} limit · due ${readableDate(due.toString())}",
+                    credit.creditLimitMinor.takeIf { it > 0 }?.let { owed.toFloat() / it },
+                )
+            }
+        }
+        AccountFamily.LOAN -> {
+            val owed = owedMinor(row.balanceMinor)
+            val terms = types.loan(account.id)?.terms()
+            if (terms == null)
+                AccountHero(
+                    "Still owed",
+                    Money.format(owed),
+                    "Add the loan's terms to see its payoff date.",
+                )
+            else {
+                val projection = runCatching { LoanMath.project(owed, terms, today) }.getOrNull()
+                val repaid = (terms.principalMinor - owed).coerceAtLeast(0)
+                AccountHero(
+                    "Still owed",
+                    Money.format(owed),
+                    "${ChartPercent.of(repaid, terms.principalMinor)} paid off" +
+                        (projection?.payoffDate?.let { " · clears ${readableDate(it.toString())}" }
+                            ?: ""),
+                    terms.principalMinor.takeIf { it > 0 }?.let { repaid.toFloat() / it },
+                )
+            }
+        }
+        AccountFamily.PARDNA -> {
+            val plan =
+                types.pardna(account.id)?.plan()?.takeIf {
+                    runCatching { PardnaMath.validate(it) }.isSuccess
+                }
+            if (plan == null)
+                AccountHero(
+                    "Thrown in so far",
+                    Money.format(row.balanceMinor),
+                    "Set up the plan to see when your hand comes.",
+                )
+            else {
+                val progress = PardnaMath.progress(plan, today)
+                val draw = progress.nextDrawDate
+                AccountHero(
+                    if (draw != null) "Your hand comes" else "Thrown in so far",
+                    draw?.let { readableDate(it.toString()) } ?: Money.format(row.balanceMinor),
+                    (if (draw != null)
+                        "You draw ${Money.format(PardnaMath.drawMinor(plan))} · " +
+                            "${ChronoUnit.DAYS.between(today, draw)} days away · "
+                    else "") +
+                        "round ${progress.roundsDue.coerceAtMost(progress.rounds)} of ${progress.rounds}",
+                    progress.roundsDue.toFloat() / progress.rounds.coerceAtLeast(1),
+                )
+            }
+        }
+        AccountFamily.INVESTMENT,
+        AccountFamily.BOND -> {
+            val holdings = types.holdings(account.id)
+            val value = Money.sum(holdings.map { it.valueMinor })
+            val cost = Money.sum(holdings.map { it.costMinor })
+            val gain = HoldingGain(cost, value)
+            val nextCoupon =
+                holdings
+                    .mapNotNull { holding ->
+                        holding.bondTerms()?.let { terms ->
+                            BondMath.nextCouponDate(terms, today)?.let {
+                                it to BondMath.couponMinor(terms)
+                            }
+                        }
+                    }
+                    .minByOrNull { it.first }
+            if (accountFamily(account.kind) == AccountFamily.BOND && nextCoupon != null)
+                AccountHero(
+                    "Next coupon · ${readableDate(nextCoupon.first.toString())}",
+                    Money.format(nextCoupon.second),
+                    "Holding worth ${Money.format(value)} · put in ${Money.format(cost)}",
+                )
+            else
+                AccountHero(
+                    "Worth now",
+                    Money.format(value),
+                    if (holdings.isEmpty()) "Add a holding to track what this is worth."
+                    else
+                        (if (gain.gainMinor >= 0) "Up " else "Down ") +
+                            Money.format(kotlin.math.abs(gain.gainMinor)) +
+                            (gain.gainBp?.let { " (${kotlin.math.abs(it) / 100.0}%)" } ?: "") +
+                            " on ${Money.format(cost)} put in",
+                )
+        }
+        AccountFamily.INSURANCE -> {
+            val next = accountScheduleRows(all, account.id, 1).firstOrNull()
+            val policies = types.policies(account.id)
+            if (next != null)
+                AccountHero(
+                    "Next premium · ${next.commitment.dueDate?.let(::readableDate) ?: "no date"}",
+                    Money.format(next.remainingMinor),
+                    "${policies.size} ${if (policies.size == 1) "policy" else "policies"} · " +
+                        Money.format(
+                            Money.sum(policies.map { PolicyMath.annualPremiumMinor(it.terms()) })
+                        ) +
+                        " a year",
+                )
+            else
+                AccountHero(
+                    "Your cover",
+                    "${policies.size} ${if (policies.size == 1) "policy" else "policies"}",
+                    if (policies.isEmpty()) "Add a policy to track its premiums and renewal."
+                    else "No premium is due yet.",
+                )
+        }
+        AccountFamily.EVERYDAY ->
+            AccountHero(
+                accountBalanceLabel(account.kind),
+                Money.format(row.balanceMinor),
+                accountBalanceNote(account, row.balanceMinor),
+            )
+    }
+}
+
+/** The actions that make sense on this account, in the order they're most often used. */
+internal fun accountActions(
+    all: FinanceSnapshot,
+    row: AccountBalance,
+    today: LocalDate,
+): List<AccountAction> {
+    val id = row.account.id
+    val statement = AccountAction("Statement", Icons.Default.Description, "statementImport")
+    val nextPayment =
+        accountScheduleRows(all, id, 1).firstOrNull()?.let { "pay:${it.commitment.id}" }
+    return when (accountFamily(row.account.kind)) {
+        AccountFamily.SAVINGS ->
+            listOf(
+                AccountAction("Put money in", Icons.Default.Savings, "transfer"),
+                AccountAction("Take out", Icons.Default.SwapHoriz, "transfer"),
+                AccountAction("New goal", Icons.Default.Flag, "goal"),
+                statement,
+            )
+        AccountFamily.EMERGENCY ->
+            listOf(
+                AccountAction("Top up", Icons.Default.Savings, "transfer"),
+                AccountAction("I used some", Icons.Default.SwapHoriz, "transfer"),
+                AccountAction("Target", Icons.Default.TrackChanges, "editAccount:$id"),
+                statement,
+            )
+        AccountFamily.CARD ->
+            listOfNotNull(
+                AccountAction("Pay card", Icons.Default.CreditScore, "payLiability:$id").takeIf {
+                    owedMinor(row.balanceMinor) > 0
+                },
+                AccountAction("Purchase", Icons.Default.Add, "transaction"),
+                AccountAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, "scan"),
+                statement,
+                AccountAction("Card terms", Icons.Default.Tune, "creditTerms:$id"),
+            )
+        AccountFamily.LOAN ->
+            listOfNotNull(
+                AccountAction("Repayment", Icons.Default.Payments, "payLiability:$id").takeIf {
+                    owedMinor(row.balanceMinor) > 0
+                },
+                AccountAction("Loan terms", Icons.Default.Tune, "loanTerms:$id"),
+                AccountAction("Payoff", Icons.Default.TrendingDown, "tab:Payoff"),
+            )
+        AccountFamily.PARDNA -> {
+            val plan =
+                all.accountTypes.pardna(id)?.plan()?.takeIf {
+                    runCatching { PardnaMath.validate(it) }.isSuccess
+                }
+            val drawsDue = plan?.let { PardnaMath.progress(it, today).drawsDue } ?: 0
+            listOfNotNull(
+                AccountAction("Record throw", Icons.Default.Payments, nextPayment ?: "transfer"),
+                AccountAction("I drew my hand", Icons.Default.Groups, "pardnaDraw:$id").takeIf {
+                    drawsDue > 0
+                },
+                AccountAction("Plan", Icons.Default.Tune, "pardnaPlan:$id"),
+                AccountAction("Hands", Icons.Default.CalendarMonth, "tab:Hands"),
+            )
+        }
+        AccountFamily.INVESTMENT ->
+            listOf(
+                AccountAction("Contribute", Icons.Default.Savings, "transfer"),
+                AccountAction("Add holding", Icons.Default.Add, "holding:$id"),
+                AccountAction("Holdings", Icons.Default.PieChart, "tab:Holdings"),
+            )
+        AccountFamily.BOND ->
+            listOf(
+                AccountAction("Coupon in", Icons.Default.Payments, "income"),
+                AccountAction("Add bond", Icons.Default.Add, "holding:$id"),
+                AccountAction("Coupons", Icons.Default.CalendarMonth, "tab:Holdings"),
+            )
+        AccountFamily.INSURANCE ->
+            listOf(
+                AccountAction("Pay premium", Icons.Default.Payments, nextPayment ?: "transaction"),
+                AccountAction("Add policy", Icons.Default.Add, "policy:$id"),
+                AccountAction("Policies", Icons.Default.Shield, "tab:Policies"),
+            )
+        AccountFamily.EVERYDAY -> listOf(statement)
+    }
+}
+
+private fun averageMonthlySpend(data: FinanceSnapshot, today: LocalDate) =
+    SavingsTargets.averageMonthlySpendMinor(
+        data.ledger.transactions
+            .filter { it.kind == "EXPENSE" }
+            .map { LocalDate.parse(it.date) to it.amountMinor },
+        today,
+    )
+
+/** How this pay period's savings share is landing, since savings accounts receive it. */
+@Composable
+private fun SavingsShare(all: FinanceSnapshot, today: LocalDate, open: (String) -> Unit) {
+    if (all.ledger.profile == null) return
+    val usage = remember(all, today) { budgetUsage(all, today) }
+    val share = usage.allocation.getOrNull(2) ?: return
+    val moved = usage.used.getOrNull(2) ?: 0
+    HomePanel {
+        HomeSectionTitle("Your savings share", "This pay period")
+        Text(
+            if (share <= 0) "Record this period's pay to see how much of it is for saving."
+            else "${Money.format(moved)} of ${Money.format(share)} moved into savings.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (share > 0) {
+            LinearProgressIndicator(
+                progress = { (moved.toFloat() / share).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(10.dp),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+            if (moved < share)
+                Text(
+                    "Move ${Money.format(share - moved)} before payday to stay on plan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+        }
+    }
+}
+
+/** Goals this account holds or has fed, with when each arrives at its current pace. */
+@Composable
+private fun AccountGoals(
+    all: FinanceSnapshot,
+    view: FinanceSnapshot,
+    accountId: String,
+    today: LocalDate,
+    open: (String) -> Unit,
+) {
+    val fed = view.ledger.goals.map { it.goal.id }.toSet()
+    val goals = all.ledger.goals.filter { it.goal.accountId == accountId || it.goal.id in fed }
+    HomeSectionTitle("Goals paid from here", if (goals.isEmpty()) "None yet" else "${goals.size}")
+    if (goals.isEmpty())
+        Text(
+            "Give this money a job: a goal with a target and a date shows when you'll get there.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    goals.forEach { GoalProgressCard(goalOutlook(all, it, today), open = open) }
+}
+
+/** What reaching the emergency target takes each month, at the person's own spending. */
+@Composable
+private fun EmergencyTopUp(all: FinanceSnapshot, row: AccountBalance, today: LocalDate) {
+    val target = row.account.targetMinor ?: return
+    val left = target - row.balanceMinor
+    if (left <= 0) {
+        HomePanel {
+            Text("Target reached. This fund is full.", style = MaterialTheme.typography.titleMedium)
+        }
+        return
+    }
+    HomePanel {
+        HomeSectionTitle("To reach your target", Money.format(left) + " to go")
+        listOf(3, 6, 12).forEach { months ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Within $months months", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    Money.format((left + months - 1) / months) + " a month",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+/** Spending on the card since its statement last closed, by category. */
+@Composable
+private fun CardCycleSpending(all: FinanceSnapshot, view: FinanceSnapshot, row: AccountBalance) {
+    val credit = all.accountTypes.credit(row.account.id)?.terms() ?: return
+    val closes = CreditCardMath.onDayFrom(jamaicaToday(), credit.statementDay)
+    val opened = closes.minusMonths(1).plusDays(1).toString()
+    val spent =
+        view.ledger.transactions
+            .filter { it.kind == "EXPENSE" && it.date >= opened }
+            .groupBy { it.category }
+            .mapValues { (_, rows) -> Money.sum(rows.map { it.amountMinor }) }
+            .entries
+            .sortedByDescending { it.value }
+    HomePanel {
+        HomeSectionTitle("This cycle", "since ${readableDate(opened)}")
+        if (spent.isEmpty())
+            Text(
+                "Nothing spent on the card this cycle.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        spent.take(5).forEach { (category, amount) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(category, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    Money.format(amount),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+/** What paying a little more each time would do to the payoff date and the interest. */
+@Composable
+private fun LoanExtraPayment(all: FinanceSnapshot, row: AccountBalance, today: LocalDate) {
+    val terms = all.accountTypes.loan(row.account.id)?.terms() ?: return
+    val owed = owedMinor(row.balanceMinor)
+    if (owed <= 0) return
+    val extras = listOf(500_000L, 1_000_000L, 2_500_000L)
+    var extra by remember { mutableLongStateOf(extras.first()) }
+    val base =
+        remember(owed, terms, today) {
+            runCatching { LoanMath.project(owed, terms, today) }.getOrNull()
+        }
+    val faster =
+        remember(owed, terms, today, extra) {
+            runCatching { LoanMath.project(owed, terms, today, extra) }.getOrNull()
+        }
+    if (base == null || faster == null || !base.clears || !faster.clears) return
+    HomePanel {
+        HomeSectionTitle("Pay a little more", "each payment")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            extras.forEach { amount ->
+                FilterChip(
+                    selected = extra == amount,
+                    onClick = { extra = amount },
+                    label = { Text("+" + Money.format(amount)) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+        val sooner = base.periods.size - faster.periods.size
+        val saved = base.totalInterestMinor - faster.totalInterestMinor
+        Text(
+            "Clear it ${if (sooner == 1) "1 payment" else "$sooner payments"} sooner" +
+                (faster.payoffDate?.let { ", by ${readableDate(it.toString())}," } ?: "") +
+                " and save ${Money.format(saved.coerceAtLeast(0))} in interest.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
+/** The pardna's rounds as a row of squares: thrown, this one, yours, still to come. */
+@Composable
+private fun PardnaRounds(all: FinanceSnapshot, row: AccountBalance, today: LocalDate) {
+    val plan =
+        all.accountTypes.pardna(row.account.id)?.plan()?.takeIf {
+            runCatching { PardnaMath.validate(it) }.isSuccess
+        } ?: return
+    val progress = PardnaMath.progress(plan, today)
+    val accent = accountAccent(row.account.kind)
+    HomePanel {
+        HomeSectionTitle(
+            "The rounds",
+            "round ${progress.roundsDue.coerceAtMost(progress.rounds)} of ${progress.rounds}",
+        )
+        val perLine = 8
+        (1..progress.rounds).chunked(perLine).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                line.forEach { round ->
+                    val yours = round in plan.drawPositions
+                    val done = round <= progress.roundsDue
+                    Box(
+                        Modifier.size(32.dp)
+                            .background(
+                                when {
+                                    yours -> accent
+                                    done -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                RoundedCornerShape(8.dp),
+                            )
+                            .semantics {
+                                contentDescription =
+                                    "Round $round" +
+                                        (if (yours) ", your hand" else "") +
+                                        if (done) ", come round" else ""
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "$round",
+                            style = MaterialTheme.typography.labelMedium,
+                            color =
+                                if (yours || done) HeroInk else MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            "Filled: rounds come round. Your colour: your hand.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A whole-number percentage of one amount in another, as the hero lines say it. */
+private object ChartPercent {
+    fun of(part: Long, whole: Long): String =
+        if (whole <= 0) "0%" else "${(part.toDouble() / whole * 100).toInt()}%"
+}
