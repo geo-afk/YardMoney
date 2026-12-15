@@ -336,15 +336,15 @@ internal fun accountActions(
     return when (accountFamily(row.account.kind)) {
         AccountFamily.SAVINGS ->
             listOf(
-                AccountAction("Put money in", Icons.Default.Savings, "transfer"),
-                AccountAction("Take out", Icons.Default.SwapHoriz, "transfer"),
+                AccountAction("Put money in", Icons.Default.Savings, "record:DEPOSIT"),
+                AccountAction("Take out", Icons.Default.SwapHoriz, "record:TRANSFER"),
                 AccountAction("New goal", Icons.Default.Flag, "goal"),
                 statement,
             )
         AccountFamily.EMERGENCY ->
             listOf(
-                AccountAction("Top up", Icons.Default.Savings, "transfer"),
-                AccountAction("I used some", Icons.Default.SwapHoriz, "transfer"),
+                AccountAction("Top up", Icons.Default.Savings, "record:DEPOSIT"),
+                AccountAction("I used some", Icons.Default.SwapHoriz, "record:TRANSFER"),
                 AccountAction("Target", Icons.Default.TrackChanges, "editAccount:$id"),
                 statement,
             )
@@ -353,7 +353,7 @@ internal fun accountActions(
                 AccountAction("Pay card", Icons.Default.CreditScore, "payLiability:$id").takeIf {
                     owedMinor(row.balanceMinor) > 0
                 },
-                AccountAction("Purchase", Icons.Default.Add, "transaction"),
+                AccountAction("Purchase", Icons.Default.Add, "record:EXPENSE"),
                 AccountAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, "scan"),
                 statement,
                 AccountAction("Card terms", Icons.Default.Tune, "creditTerms:$id"),
@@ -373,7 +373,7 @@ internal fun accountActions(
                 }
             val drawsDue = plan?.let { PardnaMath.progress(it, today).drawsDue } ?: 0
             listOfNotNull(
-                AccountAction("Record throw", Icons.Default.Payments, nextPayment ?: "transfer"),
+                AccountAction("Record throw", Icons.Default.Payments, nextPayment ?: "record:DEPOSIT"),
                 AccountAction("I drew my hand", Icons.Default.Groups, "pardnaDraw:$id").takeIf {
                     drawsDue > 0
                 },
@@ -383,19 +383,19 @@ internal fun accountActions(
         }
         AccountFamily.INVESTMENT ->
             listOf(
-                AccountAction("Contribute", Icons.Default.Savings, "transfer"),
+                AccountAction("Contribute", Icons.Default.Savings, "record:DEPOSIT"),
                 AccountAction("Add holding", Icons.Default.Add, "holding:$id"),
                 AccountAction("Holdings", Icons.Default.PieChart, "tab:Holdings"),
             )
         AccountFamily.BOND ->
             listOf(
-                AccountAction("Coupon in", Icons.Default.Payments, "income"),
+                AccountAction("Coupon in", Icons.Default.Payments, "record:INCOME"),
                 AccountAction("Add bond", Icons.Default.Add, "holding:$id"),
                 AccountAction("Coupons", Icons.Default.CalendarMonth, "tab:Holdings"),
             )
         AccountFamily.INSURANCE ->
             listOf(
-                AccountAction("Pay premium", Icons.Default.Payments, nextPayment ?: "transaction"),
+                AccountAction("Pay premium", Icons.Default.Payments, nextPayment ?: "record:EXPENSE"),
                 AccountAction("Add policy", Icons.Default.Add, "policy:$id"),
                 AccountAction("Policies", Icons.Default.Shield, "tab:Policies"),
             )

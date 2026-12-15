@@ -404,8 +404,11 @@ internal fun ActivityTypeTabs(selected: String, select: (String) -> Unit) {
  */
 @Composable
 private fun StatementPrompt(data: FinanceSnapshot, today: LocalDate, open: (String) -> Unit) {
-    if (data.ledger.accounts.none { accountSupports(it.account.kind, AccountFeature.STATEMENTS) })
+    // The Record sheet offers what this account can record, so it sits above every list.
+    if (data.ledger.accounts.none { accountSupports(it.account.kind, AccountFeature.STATEMENTS) }) {
+        RecordButton(open)
         return
+    }
     val last = data.ledger.transactions.maxOfOrNull { it.date }?.let(LocalDate::parse)
     val quiet = last?.let { java.time.temporal.ChronoUnit.DAYS.between(it, today) }
     if (quiet != null && quiet >= 7)
@@ -428,8 +431,14 @@ private fun StatementPrompt(data: FinanceSnapshot, today: LocalDate, open: (Stri
                 Text("Scan statement")
             }
         }
+    if (quiet != null && quiet >= 7) RecordButton(open)
     else
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RecordButton(open)
             TextButton(
                 onClick = { open("statementImport") },
                 modifier = Modifier.heightIn(min = 48.dp),
@@ -439,4 +448,16 @@ private fun StatementPrompt(data: FinanceSnapshot, today: LocalDate, open: (Stri
                 Text("Scan or import a statement")
             }
         }
+}
+
+@Composable
+private fun RecordButton(open: (String) -> Unit) {
+    FilledTonalButton(
+        onClick = { open("record") },
+        modifier = Modifier.heightIn(min = 48.dp).testTag("Record something"),
+    ) {
+        Icon(Icons.Default.Add, null)
+        Spacer(Modifier.width(8.dp))
+        Text("Record")
+    }
 }
