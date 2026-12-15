@@ -110,7 +110,16 @@ private fun MainPages(
     var returnToQuickAdd by rememberSaveable { mutableStateOf(false) }
     var alertText by rememberSaveable { mutableStateOf("") }
     var statementUri by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whether the statement was shared as a page to scan, and whether to open on the camera.
+    var statementScan by rememberSaveable { mutableStateOf(false) }
+    var statementCamera by rememberSaveable { mutableStateOf(false) }
+    // A shared photo could be a receipt or a statement page, so the app asks which.
+    var sharedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     var txKind by rememberSaveable { mutableStateOf("EXPENSE") }
+    // Set when a record was chosen from the Record sheet: one kind, from or to one account.
+    var txFixed by rememberSaveable { mutableStateOf(false) }
+    var txAccount by rememberSaveable { mutableStateOf<String?>(null) }
+    var txDestination by rememberSaveable { mutableStateOf<String?>(null) }
     var camera by remember { mutableStateOf(false) }
     var cropUri by rememberSaveable { mutableStateOf<String?>(null) }
     val picker =
@@ -124,16 +133,26 @@ private fun MainPages(
     }
     val scope = selectedAccount?.takeIf { id -> data.ledger.accounts.any { it.account.id == id } }
     val view = remember(data, scope) { scopedFinance(data, scope) }
+    val scopeKind = scope?.let { id -> data.ledger.accounts.find { it.account.id == id }?.account?.kind }
+    // The bar for the chosen account. Everyday accounts and "All accounts" keep the bar the person
+    // set up; every other kind gets its own five slots, renamed to suit it.
+    fun barFor(kind: String?) = accountBar(kind, navigationTabs)
+    val (barTabs, barTitles) = barFor(scopeKind)
     fun selectAccount(id: String?) {
+        // Switching keeps the slot: on a bank account's Plan, choosing a loan lands on its Payoff.
+        val before = barFor(scopeKind).first
+        val after = barFor(id?.let { chosen -> data.ledger.accounts.find { it.account.id == chosen }?.account?.kind }).first
+        tab = tabAfterSwitch(tab, before, after)
         selectedAccount = id
         prefs.edit { putString(Prefs.ACCOUNT_SCOPE, id) }
     }
     val today = model.repo.today
     // New shares wait until the current editor is closed, preserving an unfinished record.
-    LaunchedEffect(pendingCapture, form, quickAdd, camera, cropUri, draftId, busy) {
+    LaunchedEffect(pendingCapture, form, quickAdd, camera, cropUri, draftId, busy, sharedPhoto) {
         if (
             pendingCapture != null &&
                 form == null &&
+                sharedPhoto == null &&
                 !quickAdd &&
                 !camera &&
                 cropUri == null &&
@@ -147,9 +166,12 @@ private fun MainPages(
                         alertText = capture.text.orEmpty()
                         form = "paste"
                     }
-                    "image" -> cropUri = capture.uri.toString()
-                    "csv" -> {
+                    "image" -> sharedPhoto = capture.uri.toString()
+                    "csv",
+                    "pdf" -> {
                         statementUri = capture.uri.toString()
+                        statementScan = capture.type == "pdf"
+                        statementCamera = false
                         form = "statementImport"
                     }
                 }
@@ -180,6 +202,230 @@ private fun MainPages(
             confirmButton = {},
         )
     }
+    fun openPage(route: String) {
+        txFixed = false
+        txAccount = null
+        txDestination = null
+        when {
+            route == "settings" -> tab = "Settings"
+            route == "record" -> form = "record"
+            route.startsWith("record:") -> {
+                val kind = route.substringAfter(':')
+                val scoped =
+                    latestData.ledger.accounts.firstOrNull {
+                        it.account.id == scope
+                    }
+                val everyday =
+                    latestData.ledger.accounts
+                        .filter {
+                            it.account.id != scope &&
+                                canFundBudget(it.account.kind)
+                        }
+                        .sortedByDescending { it.account.included }
+                        .firstOrNull()
+                        ?.account
+                        ?.id
+                cashOut = false
+                payCommitId = null
+                quickDraftValues = null
+                txFixed = true
+                when {
+                    // Money put into a savings-type account comes from an
+                    // everyday one, so it is a transfer that lands here.
+                    kind == "DEPOSIT" -> {
+                        txKind = "TRANSFER"
+                        txAccount = everyday
+                        txDestination = scope
+                    }
+                    // Premiums and claims move through an everyday account.
+                    scoped?.account?.kind == "INSURANCE" &&
+                        kind in setOf("EXPENSE", "INCOME") -> {
+                        txKind = kind
+                        txAccount = everyday
+                    }
+                    else -> txKind = kind
+                }
+                form = "transaction"
+            }
+            route.startsWith("tab:") -> tab = route.substringAfter(':')
+            route == "income" -> {
+                cashOut = false
+                payCommitId = null
+                txKind = "INCOME"
+                quickDraftValues = null
+                form = "transaction"
+            }
+            route == "accounts" -> tab = "Accounts"
+            route == "activity" -> tab = "Activity"
+            route.startsWith("pay:") -> {
+                cashOut = false
+                payCommitId = route.substringAfter(':')
+                val commitment =
+                    latestData.ledger.commitments
+                        .firstOrNull { it.commitment.id == payCommitId }
+                        ?.commitment
+                if (commitment == null) {
+                    form = "missingRecord"
+                    payCommitId = null
+                    return
+                }
+                quickDraftValues = null
+                // A payment against something with a balance behind it is split
+                // between its interest and the debt, so it gets its own sheet.
+                val liability =
+                    paymentDestinationAccountId(latestData, commitment)?.let { id ->
+                        latestData.ledger.accounts.firstOrNull {
+                            it.account.id == id && isLiabilityKind(it.account.kind)
+                        }
+                    }
+                if (liability != null) {
+                    payLiabilityId = liability.account.id
+                    form = "payLiability"
+                    return
+                }
+                payLiabilityId = null
+                txKind = if (commitment.kind == "SAVINGS") "TRANSFER" else "EXPENSE"
+                form = "transaction"
+            }
+            // Paying a loan or card with nothing reserved for it.
+            route.startsWith("payLiability:") -> {
+                cashOut = false
+                payCommitId = null
+                quickDraftValues = null
+                val accountId = route.substringAfter(':')
+                if (
+                    latestData.ledger.accounts.none {
+                        it.account.id == accountId &&
+                            isLiabilityKind(it.account.kind)
+                    }
+                ) {
+                    form = "missingRecord"
+                    return
+                }
+                payLiabilityId = accountId
+                form = "payLiability"
+            }
+            // Taking a hand: money leaves the pardna for an account you spend from.
+            route.startsWith("pardnaDraw:") -> {
+                val accountId = route.substringAfter(':')
+                val plan =
+                    latestData.accountTypes.pardna(accountId)?.plan()?.takeIf {
+                        runCatching { PardnaMath.validate(it) }.isSuccess
+                    }
+                if (plan == null) {
+                    form = "missingRecord"
+                    return
+                }
+                payCommitId = null
+                cashOut = false
+                txKind = "TRANSFER"
+                quickDraftValues =
+                    QuickAddDraft(
+                            Money.input(PardnaMath.drawMinor(plan)),
+                            "Pardna hand",
+                            "Pardna",
+                            "SAVINGS",
+                            accountId,
+                            today.toString(),
+                        )
+                        .savedValues()
+                form = "transaction"
+            }
+            route.startsWith("saveToSavings:") -> {
+                payCommitId = null
+                cashOut = false
+                txKind = "TRANSFER"
+                val source =
+                    latestData.ledger.accounts.firstOrNull {
+                        it.account.id == scope && it.account.kind != "SAVINGS"
+                    }
+                        ?: latestData.ledger.accounts.firstOrNull {
+                            it.account.kind != "SAVINGS"
+                        }
+                quickDraftValues =
+                    QuickAddDraft(
+                            Money.input(route.substringAfter(':').toLong()),
+                            "Move to savings",
+                            "Savings",
+                            "SAVINGS",
+                            source?.account?.id.orEmpty(),
+                            today.toString(),
+                        )
+                        .savedValues()
+                form =
+                    if (
+                        latestData.ledger.accounts.none {
+                            it.account.kind == "SAVINGS"
+                        }
+                    )
+                        "account:SAVINGS"
+                    else "transaction"
+            }
+            route == "quickAdd" -> quickAdd = true
+            route == "plan" -> tab = "Plan"
+            route in setOf("Insights", "Shop", "Search") -> tab = route
+            route == "transfer" || route == "cashOut" -> {
+                payCommitId = null
+                txKind = "TRANSFER"
+                quickDraftValues = null
+                cashOut = route == "cashOut"
+                form =
+                    if (
+                        cashOut &&
+                            (latestData.ledger.accounts.none {
+                                it.account.kind == "CASH"
+                            } ||
+                                latestData.ledger.accounts.none {
+                                    it.account.kind != "CASH"
+                                })
+                    )
+                        if (latestData.ledger.accounts.none { it.account.kind == "CASH" })
+                            "account:CASH"
+                        else "account:CURRENT"
+                    else "transaction"
+            }
+            route.startsWith("repeat:") -> {
+                val tx =
+                    latestData.ledger.transactions.firstOrNull {
+                        it.id == route.substringAfter(':')
+                    }
+                if (tx != null) {
+                    payCommitId = null
+                    txKind = "EXPENSE"
+                    cashOut = false
+                    quickDraftValues =
+                        QuickAddDraft(
+                                Money.input(tx.amountMinor),
+                                tx.description,
+                                tx.category,
+                                tx.bucket,
+                                scope
+                                    ?: latestData.accountEntries
+                                        .firstOrNull { it.transactionId == tx.id }
+                                        ?.accountId
+                                        .orEmpty(),
+                                today.toString(),
+                            )
+                            .savedValues()
+                    form = "transaction"
+                }
+            }
+            route == "transaction" -> {
+                cashOut = false
+                payCommitId = null
+                txKind = "EXPENSE"
+                quickDraftValues = null
+                form = route
+            }
+            route == "statementImport" || route == "statementScan" -> {
+                statementUri = null
+                statementScan = false
+                statementCamera = route == "statementScan"
+                form = "statementImport"
+            }
+            else -> form = route
+        }
+    }
     val expanded =
         with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
     // One theme and one header on every tab.
@@ -193,14 +439,15 @@ private fun MainPages(
                     busy,
                     ::selectAccount,
                     { tab = "Accounts" },
-                    title = tab,
+                    title = barTitles[tab] ?: if (tab == "SavingFor") "Saving for" else tab,
                     // Every tab except More shows figures for the chosen account, so the picker
                     // stays visible wherever the scope applies.
                     showPicker = tab != "More",
                 )
             },
             bottomBar = {
-                if (!expanded) MoneyNavigation(tab, { tab = it }, tabs = navigationTabs)
+                if (!expanded)
+                    MoneyNavigation(tab, { tab = it }, tabs = barTabs, titles = barTitles)
             },
         ) { inset ->
             Row(Modifier.padding(inset)) {
@@ -220,10 +467,11 @@ private fun MainPages(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
-                        navigationTabs
-                            .mapNotNull { name -> allMoneyDestinations.find { it.label == name } }
+                        barTabs
+                            .mapNotNull { name -> navigationDestination(name) }
                             .forEach { destination ->
                                 val label = destination.label
+                                val title = barTitles[label] ?: label
                                 NavigationWithoutTapEffects {
                                     val interaction = remember { MutableInteractionSource() }
                                     val focused by interaction.collectIsFocusedAsState()
@@ -252,189 +500,22 @@ private fun MainPages(
                                                 focused,
                                             )
                                         },
-                                        label = { NavigationSelectionLabel(label, tab == label) },
+                                        label = { NavigationSelectionLabel(title, tab == label) },
                                     )
                                 }
                             }
-                        if ("Accounts" !in navigationTabs)
+                        if ("Accounts" !in barTabs)
                             IconButton(onClick = { tab = "Accounts" }) {
                                 Icon(Icons.Default.AccountBalanceWallet, "Account details")
                             }
                     }
                 MenuTransition(destination = tab, modifier = Modifier.weight(1f)) { destination ->
-                    fun openPage(route: String) {
-                        when {
-                            route == "settings" -> tab = "Settings"
-                            route == "accounts" -> tab = "Accounts"
-                            route == "activity" -> tab = "Activity"
-                            route.startsWith("pay:") -> {
-                                cashOut = false
-                                payCommitId = route.substringAfter(':')
-                                val commitment =
-                                    latestData.ledger.commitments
-                                        .firstOrNull { it.commitment.id == payCommitId }
-                                        ?.commitment
-                                if (commitment == null) {
-                                    form = "missingRecord"
-                                    payCommitId = null
-                                    return
-                                }
-                                quickDraftValues = null
-                                // A payment against something with a balance behind it is split
-                                // between its interest and the debt, so it gets its own sheet.
-                                val liability =
-                                    paymentDestinationAccountId(latestData, commitment)?.let { id ->
-                                        latestData.ledger.accounts.firstOrNull {
-                                            it.account.id == id && isLiabilityKind(it.account.kind)
-                                        }
-                                    }
-                                if (liability != null) {
-                                    payLiabilityId = liability.account.id
-                                    form = "payLiability"
-                                    return
-                                }
-                                payLiabilityId = null
-                                txKind = if (commitment.kind == "SAVINGS") "TRANSFER" else "EXPENSE"
-                                form = "transaction"
-                            }
-                            // Paying a loan or card with nothing reserved for it.
-                            route.startsWith("payLiability:") -> {
-                                cashOut = false
-                                payCommitId = null
-                                quickDraftValues = null
-                                val accountId = route.substringAfter(':')
-                                if (
-                                    latestData.ledger.accounts.none {
-                                        it.account.id == accountId &&
-                                            isLiabilityKind(it.account.kind)
-                                    }
-                                ) {
-                                    form = "missingRecord"
-                                    return
-                                }
-                                payLiabilityId = accountId
-                                form = "payLiability"
-                            }
-                            // Taking a hand: money leaves the pardna for an account you spend from.
-                            route.startsWith("pardnaDraw:") -> {
-                                val accountId = route.substringAfter(':')
-                                val plan =
-                                    latestData.accountTypes.pardna(accountId)?.plan()?.takeIf {
-                                        runCatching { PardnaMath.validate(it) }.isSuccess
-                                    }
-                                if (plan == null) {
-                                    form = "missingRecord"
-                                    return
-                                }
-                                payCommitId = null
-                                cashOut = false
-                                txKind = "TRANSFER"
-                                quickDraftValues =
-                                    QuickAddDraft(
-                                            Money.input(PardnaMath.drawMinor(plan)),
-                                            "Pardna hand",
-                                            "Pardna",
-                                            "SAVINGS",
-                                            accountId,
-                                            today.toString(),
-                                        )
-                                        .savedValues()
-                                form = "transaction"
-                            }
-                            route.startsWith("saveToSavings:") -> {
-                                payCommitId = null
-                                cashOut = false
-                                txKind = "TRANSFER"
-                                val source =
-                                    latestData.ledger.accounts.firstOrNull {
-                                        it.account.id == scope && it.account.kind != "SAVINGS"
-                                    }
-                                        ?: latestData.ledger.accounts.firstOrNull {
-                                            it.account.kind != "SAVINGS"
-                                        }
-                                quickDraftValues =
-                                    QuickAddDraft(
-                                            Money.input(route.substringAfter(':').toLong()),
-                                            "Move to savings",
-                                            "Savings",
-                                            "SAVINGS",
-                                            source?.account?.id.orEmpty(),
-                                            today.toString(),
-                                        )
-                                        .savedValues()
-                                form =
-                                    if (
-                                        latestData.ledger.accounts.none {
-                                            it.account.kind == "SAVINGS"
-                                        }
-                                    )
-                                        "account"
-                                    else "transaction"
-                            }
-                            route == "quickAdd" -> quickAdd = true
-                            route == "plan" -> tab = "Plan"
-                            route in setOf("Insights", "Shop", "Search") -> tab = route
-                            route == "transfer" || route == "cashOut" -> {
-                                payCommitId = null
-                                txKind = "TRANSFER"
-                                quickDraftValues = null
-                                cashOut = route == "cashOut"
-                                form =
-                                    if (
-                                        cashOut &&
-                                            (latestData.ledger.accounts.none {
-                                                it.account.kind == "CASH"
-                                            } ||
-                                                latestData.ledger.accounts.none {
-                                                    it.account.kind != "CASH"
-                                                })
-                                    )
-                                        "account"
-                                    else "transaction"
-                            }
-                            route.startsWith("repeat:") -> {
-                                val tx =
-                                    latestData.ledger.transactions.firstOrNull {
-                                        it.id == route.substringAfter(':')
-                                    }
-                                if (tx != null) {
-                                    payCommitId = null
-                                    txKind = "EXPENSE"
-                                    cashOut = false
-                                    quickDraftValues =
-                                        QuickAddDraft(
-                                                Money.input(tx.amountMinor),
-                                                tx.description,
-                                                tx.category,
-                                                tx.bucket,
-                                                scope
-                                                    ?: latestData.accountEntries
-                                                        .firstOrNull { it.transactionId == tx.id }
-                                                        ?.accountId
-                                                        .orEmpty(),
-                                                today.toString(),
-                                            )
-                                            .savedValues()
-                                    form = "transaction"
-                                }
-                            }
-                            route == "transaction" -> {
-                                cashOut = false
-                                payCommitId = null
-                                txKind = "EXPENSE"
-                                quickDraftValues = null
-                                form = route
-                            }
-                            route == "statementImport" -> {
-                                statementUri = null
-                                form = route
-                            }
-                            else -> form = route
-                        }
-                    }
                     key(scope, destination) {
                         when (destination) {
-                            "Home" -> DashboardPage(view, model.repo.today, scope, ::openPage)
+                            "Home" ->
+                                if (scopeKind != null && accountFamily(scopeKind) != AccountFamily.EVERYDAY)
+                                    AccountHome(data, view, model.repo.today, ::openPage)
+                                else DashboardPage(view, model.repo.today, scope, ::openPage)
                             "Activity" ->
                                 ActivityPage(view, model.repo.today, ::openPage) { draftId = it }
                             "Plan" ->
@@ -459,6 +540,8 @@ private fun MainPages(
                             "Shop" -> ShoppingPage(model, view, safe, busy, snack)
                             "Insights" -> Page { ReportsPanel(model, view) }
                             "Search" -> SearchPage(view, ::openPage)
+                            in accountToolDestinations.map { it.label } ->
+                                AccountToolPage(destination, data, view, scope, model.repo.today, ::openPage)
                             else -> SettingsPage(model, view) { openPage(it) }
                         }
                     }
@@ -534,10 +617,57 @@ private fun MainPages(
         }
 
     if (form == "statementImport")
-        StatementImportSheet(model, data, statementUri, busy) {
+        StatementImportSheet(
+            model,
+            data,
+            statementUri,
+            busy,
+            initialIsScan = statementScan,
+            initialAccount = scope,
+            startCamera = statementCamera,
+        ) {
             statementUri = null
+            statementScan = false
+            statementCamera = false
             form = null
         }
+
+    sharedPhoto?.let { photo ->
+        AlertDialog(
+            onDismissRequest = { sharedPhoto = null },
+            title = { Text("What is this photo?") },
+            text = {
+                Text(
+                    "A receipt is one purchase, read item by item. A statement page is many records, checked against its running balance."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sharedPhoto = null
+                        cropUri = photo
+                    },
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text("Receipt")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        sharedPhoto = null
+                        statementUri = photo
+                        statementScan = true
+                        statementCamera = false
+                        form = "statementImport"
+                    },
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text("Statement page")
+                }
+            },
+        )
+    }
 
     if (form == "paste")
         AlertCaptureSheet(alertText, data, today, close = { form = null }) { kind, draft ->
@@ -647,8 +777,10 @@ private fun MainPages(
                 txKind,
                 payable,
                 busy,
-                initialAccountId = scope,
+                initialAccountId = txAccount ?: scope,
                 cashOut = cashOut && txKind == "TRANSFER",
+                fixedKind = txFixed,
+                initialDestinationId = txDestination,
                 initialDraft = quickDraftValues?.let(QuickAddDraft::fromSaved),
                 rules = data.categoryRules.map { it.suggestion() },
                 saveRule = ::saveMerchantRule,
@@ -668,8 +800,21 @@ private fun MainPages(
                 quickAddState.removeState("quickAdd")
                 form = null
                 payCommitId = null
+                txFixed = false
+                txAccount = null
+                txDestination = null
             }
     }
+    if (form == "record")
+        RecordSheet(
+            latestData,
+            scope,
+            model.repo.today,
+            close = { form = null },
+        ) { route ->
+            form = null
+            openPage(route)
+        }
     MainForms(model, data, scope, busy, form) {
         if (it == "planIncome" || it == "planRecurring") {
             planTab = if (it == "planIncome") "Income" else "Recurring"

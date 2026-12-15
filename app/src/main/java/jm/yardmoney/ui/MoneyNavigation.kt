@@ -72,6 +72,31 @@ internal val moneyDestinations =
 
 internal val allMoneyDestinations
     get() = moneyDestinations
+
+/**
+ * Pages that only an account's own experience puts in the bar, such as a loan's Payoff. They are
+ * not offered in the customisable bar, since they mean nothing without an account chosen.
+ */
+internal val accountToolDestinations =
+    listOf(
+        MoneyDestination("Goals", Icons.Default.Flag, Icons.Outlined.Flag),
+        MoneyDestination("SavingFor", Icons.Default.ShoppingBag, Icons.Outlined.ShoppingBag),
+        MoneyDestination("Target", Icons.Default.TrackChanges, Icons.Outlined.TrackChanges),
+        MoneyDestination("Payoff", Icons.Default.TrendingDown, Icons.Outlined.TrendingDown),
+        MoneyDestination("Hands", Icons.Default.Groups, Icons.Outlined.Groups),
+        MoneyDestination("Holdings", Icons.Default.PieChart, Icons.Outlined.PieChart),
+        MoneyDestination("Policies", Icons.Default.Shield, Icons.Outlined.Shield),
+        MoneyDestination(
+            "Renewals",
+            Icons.Default.NotificationsActive,
+            Icons.Outlined.NotificationsActive,
+        ),
+    )
+
+/** Every page a bar can hold, the customisable ones and the account tools. */
+internal fun navigationDestination(name: String) =
+    allMoneyDestinations.find { it.label == name }
+        ?: accountToolDestinations.find { it.label == name }
 /** Five equal columns still give each tab a 64dp target on a 320dp phone. */
 internal const val TabsPerPage = 5
 
@@ -229,6 +254,8 @@ internal fun MoneyNavigation(
     select: (String) -> Unit,
     modifier: Modifier = Modifier,
     tabs: List<String> = defaultNavigationTabs,
+    /** On-screen names that differ from the page names, such as Activity shown as "Payments". */
+    titles: Map<String, String> = emptyMap(),
 ) {
     Surface(
         modifier,
@@ -240,7 +267,9 @@ internal fun MoneyNavigation(
             NavigationWithoutTapEffects {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val items = tabs.mapNotNull { name ->
-                        allMoneyDestinations.find { it.label == name }
+                        navigationDestination(name)?.let { destination ->
+                            titles[name]?.let { destination.copy(title = it) } ?: destination
+                        }
                     }
                     // Five a page, but never under 48dp a tab: a very narrow window (split
                     // screen) gets fewer tabs a page, and more pages behind the arrow.
@@ -490,7 +519,7 @@ private fun MoneyNavigationTab(
                 role = Role.Tab,
                 onClick = click,
             )
-            .semantics { contentDescription = destination.label }
+            .semantics { contentDescription = destination.title }
             .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -502,7 +531,7 @@ private fun MoneyNavigationTab(
             tint = contentColor,
         )
         Text(
-            destination.label,
+            destination.title,
             color = contentColor,
             style =
                 MaterialTheme.typography.labelSmall.let {

@@ -387,6 +387,7 @@ private fun PlanOverview(
         if (LocalDate.parse(p.nextPayday) <= today)
             PlanAction("Start a new pay period", true) { open("payday") }
     }
+    PlanBudgetCoverage(data, open)
     PlanLimits(data, today, open)
     HomePanel {
         PlanTitle("Savings")
@@ -990,4 +991,79 @@ private fun PlanRecurring(data: FinanceSnapshot, today: LocalDate, open: (String
                 edit = { open("editCommit:${it.id}") },
             )
         }
+}
+
+/**
+ * Which accounts the 50/30/20 budget covers, and what every other account does for it. Only
+ * everyday accounts fund the budget; tapping one opens it, where "Part of my budget" is switched.
+ */
+@Composable
+private fun PlanBudgetCoverage(data: FinanceSnapshot, open: (String) -> Unit) {
+    val accounts = data.ledger.accounts
+    if (accounts.isEmpty()) return
+    val (funding, others) = accounts.partition { canFundBudget(it.account.kind) }
+    HomePanel {
+        PlanTitle("Your budget covers")
+        PlanMuted(
+            "Pay into these accounts is split 50/30/20 and their balances make up safe to spend."
+        )
+        funding.forEach { row ->
+            val counted = row.account.included
+            BudgetCoverageRow(
+                row.account.kind,
+                row.account.name,
+                if (counted) "Part of my budget" else "Left out of the budget",
+                if (counted) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
+            ) {
+                open("editAccount:${row.account.id}")
+            }
+        }
+        if (others.isNotEmpty()) {
+            Text(
+                "Other accounts",
+                Modifier.padding(top = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            others.forEach { row ->
+                BudgetCoverageRow(
+                    row.account.kind,
+                    row.account.name,
+                    accountExperience(row.account.kind).budgetRole.summary.replaceFirstChar {
+                        it.uppercase()
+                    },
+                    null,
+                ) {
+                    open("accounts")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetCoverageRow(
+    kind: String,
+    name: String,
+    role: String,
+    mark: androidx.compose.ui.graphics.vector.ImageVector?,
+    click: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClick = click)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(accountKindIcon(kind), null, tint = accountAccent(kind))
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        mark?.let { Icon(it, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(
+            role,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

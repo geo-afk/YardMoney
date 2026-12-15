@@ -32,6 +32,33 @@ class StatementReader(private val app: YardMoneyApplication) {
         return StatementTextParser.read(text, dayFirst, fallbackYear)
     }
 
+    /**
+     * Reads photographed pages in the order they were taken. As with a PDF, the pages are joined
+     * into one ledger so the running balance carries from one page to the next.
+     */
+    suspend fun readPages(
+        uris: List<Uri>,
+        dayFirst: Boolean,
+        fallbackYear: Int,
+        progress: (String) -> Unit = {},
+    ): StatementScan {
+        require(uris.size in 1..MAX_PAGES) { "Photograph 1 to $MAX_PAGES pages." }
+        val text =
+            uris
+                .mapIndexed { index, uri ->
+                    readImage(uri) {
+                        progress(
+                            if (uris.size == 1) it
+                            else
+                                "Page ${index + 1} of ${uris.size}: ${it.replaceFirstChar(Char::lowercase)}"
+                        )
+                    }
+                }
+                .joinToString("\n")
+        progress("Matching statement rows…")
+        return StatementTextParser.read(text, dayFirst, fallbackYear)
+    }
+
     private suspend fun readImage(uri: Uri, progress: (String) -> Unit): String {
         progress("Reading the page…")
         val bytes = ReceiptImages.read(app, uri)

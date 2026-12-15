@@ -84,7 +84,8 @@ internal fun HomeHeader(
     showPicker: Boolean = true,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
-    val label = accounts.firstOrNull { it.account.id == scope }?.account?.name ?: "All accounts"
+    val chosen = accounts.firstOrNull { it.account.id == scope }?.account
+    val label = chosen?.name ?: "All accounts"
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -131,10 +132,21 @@ internal fun HomeHeader(
                     onClick = { choosing = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     shape = RoundedCornerShape(32.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    // The chosen account's colour marks which account the whole app is about.
+                    border =
+                        BorderStroke(
+                            if (chosen == null) 1.dp else 2.dp,
+                            chosen?.let { accountAccent(it.kind) }
+                                ?: MaterialTheme.colorScheme.outlineVariant,
+                        ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Default.CreditCard, null, Modifier.size(18.dp))
+                    Icon(
+                        chosen?.let { accountKindIcon(it.kind) } ?: Icons.Default.Wallet,
+                        null,
+                        Modifier.size(18.dp),
+                        tint = chosen?.let { accountAccent(it.kind) } ?: LocalContentColor.current,
+                    )
                     Text(
                         label,
                         Modifier.weight(1f).padding(horizontal = 6.dp),
@@ -159,14 +171,44 @@ internal fun HomeHeader(
                             choosing = false
                         },
                     )
-                    accounts.forEach { row ->
-                        DropdownMenuItem(
-                            text = { Text(row.account.name) },
-                            onClick = {
-                                select(row.account.id)
-                                choosing = false
+                    // Grouped as the Accounts page groups them, so a loan is never read as money
+                    // held.
+                    AccountGroup.entries.forEach { group ->
+                        val rows = accounts.filter { accountGroup(it.account.kind) == group }
+                        if (rows.isEmpty()) return@forEach
+                        HorizontalDivider()
+                        Text(
+                            group.title,
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics {
+                                heading()
                             },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        rows.forEach { row ->
+                            DropdownMenuItem(
+                                text = { Text(row.account.name) },
+                                leadingIcon = {
+                                    Icon(
+                                        accountKindIcon(row.account.kind),
+                                        null,
+                                        tint = accountAccent(row.account.kind),
+                                    )
+                                },
+                                trailingIcon = {
+                                    Text(
+                                        Money.format(
+                                            accountDisplayMinor(row.account.kind, row.balanceMinor)
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                                onClick = {
+                                    select(row.account.id)
+                                    choosing = false
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -310,7 +352,7 @@ internal fun DashboardPage(
         }
         // Four across normally; two by two at large text, so no label breaks mid-word.
         val actions: List<@Composable (Modifier) -> Unit> =
-            listOf(
+            listOf<@Composable (Modifier) -> Unit>(
                 { m ->
                     HomeAction(
                         "Quick add",
@@ -341,7 +383,19 @@ internal fun DashboardPage(
                         open("transfer")
                     }
                 },
-            )
+            ) +
+                // Only where a bank or card statement exists for the account in view.
+                if (
+                    data.ledger.accounts.any {
+                        accountSupports(it.account.kind, AccountFeature.STATEMENTS)
+                    }
+                )
+                    listOf<@Composable (Modifier) -> Unit>({ m ->
+                        HomeAction("Statement", Icons.Default.Description, HomeBlue, m) {
+                            open("statementImport")
+                        }
+                    })
+                else emptyList()
         val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.chunked(perRow).forEach { row ->
@@ -550,7 +604,7 @@ private fun homeBillIcon(name: String): ImageVector =
     }
 
 @Composable
-private fun HomeAction(
+internal fun HomeAction(
     label: String,
     icon: ImageVector,
     color: Color,

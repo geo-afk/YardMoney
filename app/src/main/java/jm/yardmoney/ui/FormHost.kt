@@ -40,7 +40,10 @@ internal fun MainForms(
                 if (rule == null) MissingRecordNotice(close)
                 else CategoryRuleEditor(model, data, rule, busy) { setForm("categoryRules") }
             }
-            route == "account" -> NewAccountEditor(model, busy, close)
+            route == "account" || route.startsWith("account:") ->
+                NewAccountEditor(model, busy, close, route.substringAfter(':', "").ifEmpty { null }) {
+                    setForm(it)
+                }
             route == "goal" -> GoalDetailEditor(model, data, null, busy, close, setForm)
             route.startsWith("editGoal:") -> {
                 val goal = data.ledger.goals.firstOrNull { it.goal.id == id }
@@ -332,6 +335,14 @@ internal fun RemoveDialog(
 
 @Composable
 internal fun MissingRecordNotice(close: () -> Unit) {
+    // A record saved a moment ago, such as a new account going on to its terms, can take a
+    // frame or two to reach the snapshot, so wait briefly before calling it missing.
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1500)
+        waited = true
+    }
+    if (!waited) return
     // Saved routes can outlive a record removed by another writer or a restored backup.
     AlertDialog(
         onDismissRequest = close,

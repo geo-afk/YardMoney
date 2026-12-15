@@ -22,7 +22,7 @@ class SharedCaptureTest {
         assertNull(session.pendingCapture)
     }
     @Test fun supportedContentRoutesNeverTrustAFilePathOrNetworkUrl() {
-        listOf("image/png" to "image", "text/csv" to "csv").forEach { (mime, route) ->
+        listOf("image/png" to "image", "text/csv" to "csv", "application/pdf" to "pdf").forEach { (mime, route) ->
             val intent = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, Uri.parse("content://synthetic.example/1"))
             assertEquals(route, sharedCapture(intent)?.type)
             listOf("file:///private/file", "https://example.invalid/photo").forEach { value ->
@@ -32,6 +32,6 @@ class SharedCaptureTest {
             }
         }
         assertNull(sharedCapture(Intent(Intent.ACTION_MAIN)))
-        assertNull(sharedCapture(Intent(Intent.ACTION_SEND).setType("application/pdf")))
+        assertNull(sharedCapture(Intent(Intent.ACTION_SEND).setType("application/zip")))
     }
 }

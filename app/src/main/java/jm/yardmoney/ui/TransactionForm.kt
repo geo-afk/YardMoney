@@ -29,6 +29,10 @@ internal fun TransactionForm(
     rules: List<CategorySuggestion> = emptyList(),
     saveRule: ((String, String, String, String?) -> Unit)? = null,
     returnDraft: ((QuickAddDraft) -> Unit)? = null,
+    /** Opened for one kind of record from the Record sheet, so the kind can't be switched here. */
+    fixedKind: Boolean = false,
+    /** Where a transfer goes, when it was started from the account receiving it. */
+    initialDestinationId: String? = null,
     close: () -> Unit,
 ) {
     val key = rememberSaveable { FinanceRepository.id() }
@@ -86,6 +90,9 @@ internal fun TransactionForm(
     var destination by rememberSaveable {
         mutableStateOf(
             plannedDestination?.takeIf { it != account }
+                ?: initialDestinationId?.takeIf { id ->
+                    id != account && data.ledger.accounts.any { it.account.id == id }
+                }
                 ?: (if (cashOut)
                         data.ledger.accounts.firstOrNull {
                             it.account.kind == "CASH" && it.account.id != account
@@ -174,7 +181,11 @@ internal fun TransactionForm(
             account in accounts &&
             (kind != "TRANSFER" || destination in accounts && destination != account)
     MoneyEntrySheet(
-        title = commitment?.name ?: if (returnDraft != null) "Expense details" else "Record money",
+        title =
+            commitment?.name
+                ?: if (returnDraft != null) "Expense details"
+                else if (fixedKind) recordTitle(kind, data.ledger.accounts.find { it.account.id == account }?.account?.kind)
+                else "Record money",
         feedback = { SnackbarHost(snack) },
         action =
             when (kind) {
@@ -253,7 +264,7 @@ internal fun TransactionForm(
                 Spacer(Modifier.width(8.dp))
                 Text("Back to Quick Add")
             }
-        if (commitment == null && returnDraft == null)
+        if (commitment == null && returnDraft == null && !fixedKind)
             MoneyEntrySection("Transaction type") {
                 TransactionTypePicker(kind) {
                     kind = it
@@ -283,6 +294,20 @@ internal fun TransactionForm(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             Field("Date (YYYY-MM-DD)", date) { date = it }
+            if (kind == "ADJUSTMENT") {
+                val current = data.ledger.accounts.find { it.account.id == account }?.balanceMinor
+                var bankSays by rememberSaveable { mutableStateOf("") }
+                MoneyField("Or: what the bank says it holds (J$)", bankSays) { said ->
+                    bankSays = said
+                    val target = runCatching { Money.parse(said, true) }.getOrNull()
+                    if (target != null && current != null) amount = Money.input(target - current)
+                }
+                Text(
+                    "Type the balance on your bank app or statement and the difference is worked out for you.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            RecordImpact(data, model.repo.today, kind, amount, account, destination, bucket)
         }
         MoneyEntrySection(if (kind == "TRANSFER") "Move between accounts" else "Account") {
             IdentityPicker(
@@ -453,3 +478,126 @@ internal fun TransactionTypePicker(selected: String, change: (String) -> Unit) {
             }
     }
 }
+
+/** The title a record screen carries, in the words of the account it is on. */
+internal fun recordTitle(kind: String, accountKind: String?): String {
+    val family = accountKind?.let(::accountFamily)
+    return when (kind) {
+        "EXPENSE" ->
+            when (family) {
+                AccountFamily.CARD -> "Card purchase"
+                AccountFamily.LOAN -> "Fee or charge"
+                AccountFamily.INSURANCE -> "Pay premium"
+                else -> "Expense"
+            }
+        "INCOME" ->
+            when (family) {
+                AccountFamily.BOND -> "Coupon received"
+                AccountFamily.INVESTMENT -> "Dividend"
+                AccountFamily.SAVINGS,
+                AccountFamily.EMERGENCY -> "Interest earned"
+                AccountFamily.INSURANCE -> "Claim payout"
+                else -> "Income"
+            }
+        "TRANSFER" -> "Move money"
+        "REFUND" -> "Refund"
+        else -> "Fix balance"
+    }
+}
+
+/**
+ * One line, live as the amount is typed, saying what this record does: to safe to spend and the
+ * budget group for an expense, to the 50/30/20 split for pay, to both balances for a transfer.
+ */
+@Composable
+private fun RecordImpact(
+    data: FinanceSnapshot,
+    today: LocalDate,
+    kind: String,
+    amount: String,
+    accountId: String,
+    destinationId: String,
+    bucket: String,
+) {
+    val minor =
+        runCatching {
+                if (kind == "ADJUSTMENT") Money.parse(amount, true) else Money.positive(amount)
+            }
+            .getOrNull() ?: return
+    val account = data.ledger.accounts.find { it.account.id == accountId } ?: return
+    val profile = data.ledger.profile
+    val lines = mutableListOf<String>()
+    when (kind) {
+        "EXPENSE" -> {
+            if (account.account.included && profile != null) {
+                val before = runCatching { safe(data, today) }.getOrNull()
+                if (before != null && before.days > 0)
+                    lines +=
+                        "Leaves about ${Money.format((before.safeMinor - minor) / before.days)} a day " +
+                            "safe to spend (was ${Money.format(before.dailyMinor ?: 0)})."
+            }
+            if (isLiabilityKind(account.account.kind))
+                lines += "Adds ${Money.format(minor)} to what you owe on ${account.account.name}."
+            if (profile != null) {
+                val usage = runCatching { budgetUsage(data, today) }.getOrNull()
+                val index = listOf("NEEDS", "WANTS", "SAVINGS").indexOf(bucket)
+                if (usage != null && index >= 0) {
+                    val left = usage.allocation[index] - usage.used[index] - minor
+                    lines +=
+                        "${bucketLabel(bucket)} left this period after this: ${Money.format(left)}."
+                }
+            }
+        }
+        "INCOME" ->
+            if (profile != null && accountSupports(account.account.kind, AccountFeature.BUDGET_SPLIT)) {
+                val split = BudgetSplit(profile.needsBp, profile.wantsBp, profile.savingsBp).allocate(minor)
+                lines +=
+                    "Splits as Needs ${Money.format(split[0])}, Wants ${Money.format(split[1])}, " +
+                        "Savings ${Money.format(split[2])}."
+            }
+        "TRANSFER" -> {
+            val to = data.ledger.accounts.find { it.account.id == destinationId }
+            lines +=
+                "${account.account.name}: ${Money.format(account.balanceMinor)} → " +
+                    Money.format(account.balanceMinor - minor) + "."
+            if (to != null) {
+                lines +=
+                    "${to.account.name}: ${Money.format(accountDisplayMinor(to.account.kind, to.balanceMinor))} → " +
+                        Money.format(accountDisplayMinor(to.account.kind, to.balanceMinor + minor)) +
+                        (if (isLiabilityKind(to.account.kind)) " owed." else ".")
+                lines +=
+                    when (accountExperience(to.account.kind).budgetRole) {
+                        BudgetRole.RECEIVES_SAVINGS -> "Counts toward your savings share. It isn't spending."
+                        BudgetRole.SPENDS_IN -> "Pays the card down. The purchases already counted, so this doesn't count again."
+                        BudgetRole.PAID_AS_NEED ->
+                            if (to.account.kind == "LOAN")
+                                "For a repayment with its interest split out, use Repayment on the loan instead."
+                            else "Moves money without counting as spending."
+                        else -> "Moves money without counting as income or spending."
+                    }
+            }
+        }
+        "REFUND" -> lines += "Puts ${Money.format(minor)} back in ${bucketLabel(bucket)} for this period."
+        "ADJUSTMENT" ->
+            lines +=
+                "${account.account.name} will show ${Money.format(account.balanceMinor + minor)}. " +
+                    "A correction is never counted as income or spending."
+    }
+    if (lines.isEmpty()) return
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+private fun bucketLabel(bucket: String) =
+    when (bucket) {
+        "NEEDS" -> "Needs"
+        "WANTS" -> "Wants"
+        else -> "Savings"
+    }

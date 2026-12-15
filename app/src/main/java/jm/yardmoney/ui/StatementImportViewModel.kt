@@ -24,10 +24,12 @@ internal class StatementImportViewModel : ViewModel() {
     var scanNotes by mutableStateOf<List<String>>(emptyList())
     /** How an ambiguous numeric date on a scanned page is read. */
     var dayFirst by mutableStateOf(true)
+    /** Photographed statement pages waiting to be read, in the order they were taken. */
+    var pages by mutableStateOf<List<String>>(emptyList())
     fun clear() {
         document = null; sourceUri = null; account = ""; mapping = StatementMapping()
         stage = "mapping"; rows = emptyList(); selected = emptySet(); loading = false
         notice = null; allowDuplicates = false; batch = null; imported = 0; progress = 0 to 0
-        balance = null; scanNotes = emptyList(); dayFirst = true
+        balance = null; scanNotes = emptyList(); dayFirst = true; pages = emptyList()
     }
 }

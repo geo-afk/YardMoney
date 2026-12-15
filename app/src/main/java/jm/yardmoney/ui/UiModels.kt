@@ -17,9 +17,12 @@ internal data class IdentityOption(
 )
 
 internal data class MoneyDestination(
+    /** The page this tab opens; also how tests and saved preferences name it. */
     val label: String,
     val filled: ImageVector,
     val outlined: ImageVector,
+    /** What the tab is called on screen, which an account's experience may rename. */
+    val title: String = label,
 )
 
 internal data class ReservationGroup(val key: String, val occurrences: List<CommitmentBalance>) {

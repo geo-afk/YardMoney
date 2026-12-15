@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -39,75 +41,189 @@ private fun Hint(text: String) =
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-/** A new money account: name, type, opening balance and whether it counts towards safe to spend. */
+/** What an opening balance is called for each kind, so the question reads like the account. */
+internal fun openingLabel(kind: String) =
+    when (kind) {
+        "CASH" -> "Cash on hand today (J$)"
+        "SAVINGS" -> "Saved so far (J$)"
+        "EMERGENCY" -> "In the fund today (J$)"
+        "CREDIT_CARD" -> "Owed on the card today (J$)"
+        "LOAN" -> "Still owed (J$)"
+        "PARDNA" -> "Thrown so far this round (J$)"
+        "INVESTMENT" -> "Paid in so far (J$)"
+        "BOND" -> "What you paid (J$)"
+        "INSURANCE" -> "Cash value, if any (J$)"
+        else -> "Balance today (J$)"
+    }
+
+/** The balance stored for what was typed: owed amounts are typed as positive and held negative. */
+internal fun openingMinorFor(kind: String, typedMinor: Long) =
+    if (isLiabilityKind(kind)) -kotlin.math.abs(typedMinor) else typedMinor
+
+/**
+ * A new account, type first. Choosing the type sets the questions that follow, so a loan asks
+ * what is still owed and a savings account asks for a target, and an account with terms goes
+ * straight on to them instead of being saved half set up.
+ */
 @Composable
-internal fun NewAccountEditor(model: AppModel, busy: Boolean, close: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var kind by rememberSaveable { mutableStateOf("CASH") }
-    var opening by rememberSaveable { mutableStateOf("") }
-    var included by rememberSaveable { mutableStateOf("Included") }
-    var target by rememberSaveable { mutableStateOf("") }
-    val openingMinor = parsedMoney(opening, allowNegative = true)
+internal fun NewAccountEditor(
+    model: AppModel,
+    busy: Boolean,
+    close: () -> Unit,
+    /** A type already known from where the account was asked for, such as Cash for cash out. */
+    initialKind: String? = null,
+    next: (String) -> Unit = { close() },
+) {
+    var chosen by rememberSaveable {
+        mutableStateOf(initialKind?.takeIf { it in FinanceRepository.ACCOUNT_KINDS })
+    }
+    val kind = chosen
+    if (kind == null) {
+        AccountTypeChooser(close) { chosen = it }
+        return
+    }
+    var name by rememberSaveable(kind) { mutableStateOf("") }
+    var opening by rememberSaveable(kind) { mutableStateOf("") }
+    var inBudget by rememberSaveable(kind) { mutableStateOf(canFundBudget(kind)) }
+    var target by rememberSaveable(kind) { mutableStateOf("") }
+    val typedMinor = parsedMoney(opening, allowNegative = !isLiabilityKind(kind))
     val targetMinor = if (target.isBlank()) null else parsedMoney(target)
+    val terms = accountTermsRoute(kind, "new")
     MoneyEntrySheet(
-        "Add account",
-        "Save account",
+        "New ${accountKindLabel(kind).lowercase()}",
+        if (terms != null) "Save and set terms" else "Save account",
         busy,
         name.isNotBlank() &&
-            openingMinor != null &&
+            typedMinor != null &&
             (target.isBlank() || targetMinor != null) &&
             kind in FinanceRepository.ACCOUNT_KINDS,
         {
-            model.act(close) {
-                model.repo.addAccount(
-                    name,
-                    kind,
-                    openingMinor ?: 0,
-                    included == "Included",
-                    targetMinor,
-                )
+            var created: String? = null
+            model.act({ created?.let { accountTermsRoute(kind, it) }?.let(next) ?: close() }) {
+                created =
+                    model.repo.addAccount(
+                        name,
+                        kind,
+                        openingMinorFor(kind, typedMinor ?: 0),
+                        canFundBudget(kind) && inBudget,
+                        targetMinor,
+                    )
             }
         },
         close,
         dirty = name.isNotBlank() || opening.isNotBlank(),
         keyValue = "newAccount",
     ) {
-        MoneyEntrySection("Details") {
-            Field("Name", name) { name = it }
-            AccountKindPicker(kind) { chosen ->
-                kind = chosen
-                // Money that is not everyday spending starts protected, which is almost always
-                // what is wanted; it can still be changed below.
-                included =
-                    if (chosen in FinanceRepository.PROTECTED_KINDS) "Protected" else "Included"
+        MoneyEntrySection("Type") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(accountKindIcon(kind), null, tint = accountAccent(kind))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(accountKindLabel(kind), style = MaterialTheme.typography.titleMedium)
+                    Hint(accountKindDetail(kind))
+                }
+                TextButton(onClick = { chosen = null }) { Text("Change") }
             }
         }
-        MoneyEntrySection(if (isLiabilityKind(kind)) "Starting balance" else "Opening balance") {
-            Field("Opening balance (J$)", opening) { opening = it }
+        MoneyEntrySection("Details") {
+            Field(
+                when (kind) {
+                    "CREDIT_CARD" -> "Card name"
+                    "LOAN" -> "Loan name"
+                    "PARDNA" -> "Pardna name"
+                    "INSURANCE" -> "Policy or insurer"
+                    else -> "Name"
+                },
+                name,
+            ) {
+                name = it
+            }
+            MoneyField(openingLabel(kind), opening) { opening = it }
             Hint(
-                if (isLiabilityKind(kind))
-                    "What is already owed, as a negative amount such as −45000. Leave it blank if nothing is owed yet."
-                else "What is in the account today. Leave it blank to start from zero."
+                when {
+                    isLiabilityKind(kind) -> "Leave it blank if nothing is owed yet."
+                    kind == "PARDNA" -> "Throws from here on are recorded as you make them."
+                    kind == "INSURANCE" -> "Most policies have none. Leave it blank."
+                    else -> "Leave it blank to start from zero."
+                }
             )
         }
-        if (kind == "EMERGENCY")
+        if (kind == "EMERGENCY" || kind == "SAVINGS")
             MoneyEntrySection("Target") {
                 MoneyField("Target (J$)", target) { target = it }
-                Hint("How big you want this fund to be. Leave it blank for no target.")
+                Hint(
+                    if (kind == "EMERGENCY")
+                        "How big you want this fund to be. Three to six months of needs is a common aim."
+                    else "What you are building to. Leave it blank for no target."
+                )
             }
-        MoneyEntrySection("Spending") {
-            DropdownField("Safe to spend", included, spendableLabels) { included = it }
-            Hint("Protected balances stay out of safe to spend, so bill and savings money isn't counted as free.")
+        MoneyEntrySection("Your budget") {
+            if (canFundBudget(kind)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Part of my budget", style = MaterialTheme.typography.titleMedium)
+                        Hint(
+                            "Pay into it is split 50/30/20 and its balance counts toward safe to spend."
+                        )
+                    }
+                    Switch(checked = inBudget, onCheckedChange = { inBudget = it })
+                }
+            } else
+                Hint(
+                    when (accountExperience(kind).budgetRole) {
+                        BudgetRole.SPENDS_IN ->
+                            "Purchases on the card count against your Needs and Wants. Paying the card off doesn't count again."
+                        BudgetRole.RECEIVES_SAVINGS ->
+                            "Money put in here counts toward your savings share. Its balance stays out of safe to spend."
+                        BudgetRole.PAID_AS_NEED ->
+                            "Payments count as a Need. The balance stays out of safe to spend."
+                        else -> "Tracked on its own. It doesn't change your budget."
+                    }
+                )
         }
-        accountTermsRoute(kind, "new")?.let {
+        terms?.let {
             Hint(
-                "Save the account first, then open it from Accounts to set " +
+                "Next you'll set " +
                     when (kind) {
-                        "CREDIT_CARD" -> "its limit, dates and interest rate."
+                        "CREDIT_CARD" -> "the limit, statement and due dates, and the interest rate."
                         "LOAN" -> "what was borrowed, the rate and the instalment."
                         else -> "the banker, the hand and your draw position."
                     }
             )
+        }
+    }
+}
+
+/** The first step of a new account: every type, grouped as the Accounts list groups them. */
+@Composable
+private fun AccountTypeChooser(close: () -> Unit, choose: (String) -> Unit) {
+    StagedEditSheet("New account", "newAccountType", busy = false, dirty = false, close = close) {
+        Hint("Pick the kind of account. The questions that follow are made for it.")
+        FinanceRepository.ACCOUNT_KINDS.groupBy(::accountGroup).forEach { (group, kinds) ->
+            MoneyEntrySection(group.title) {
+                kinds.forEach { kind ->
+                    Surface(
+                        onClick = { choose(kind) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .testTag("New account $kind"),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(accountKindIcon(kind), null, tint = accountAccent(kind))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(accountKindLabel(kind), style = MaterialTheme.typography.titleMedium)
+                                Hint(accountKindDetail(kind))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

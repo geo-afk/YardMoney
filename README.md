@@ -151,15 +151,21 @@ Up to six repeat chips suggest frequent/recent expense combinations from the las
 
 ### Share or paste an alert
 
-From another app's Share menu, choose YardMoney for plain text, a receipt image or a CSV statement. When app lock is enabled, incoming content waits until you authenticate. An existing editor stays open before the new share is handled.
+From another app's Share menu, choose YardMoney for plain text, a photo, a PDF statement or a CSV statement. A shared photo asks whether it is a receipt or a statement page. When app lock is enabled, incoming content waits until you authenticate. An existing editor stays open before the new share is handled.
 
 Shared text opens a review sheet with amount, merchant, income/expense direction and date suggestions. Tap **Review record**, choose missing fields and confirm the transaction in the normal editor. Generic words such as purchase, payment, debited, received and credited help identify direction; conflicting directions or multiple amounts need your review.
 
-For clipboard capture, open **Quick Add → Paste alert text**, then tap **Paste alert text** in the review sheet. The app reads the clipboard only on that tap. Shared photos open the existing crop/OCR flow; CSV files open the statement importer. None of these entry points auto-save records.
+For clipboard capture, open **Quick Add → Paste alert text**, then tap **Paste alert text** in the review sheet. The app reads the clipboard only on that tap. Shared photos marked as receipts open the existing crop/OCR flow; statement pages, PDFs and CSV files open the statement importer. None of these entry points auto-save records.
 
-### Import a statement CSV
+### Scan or import a statement
 
-1. Open **More → Backup & data → Import transactions**, or share a CSV file to YardMoney.
+Open the statement sheet from **Home → Statement**, from **Activity → Scan or import a statement** (Activity also offers it when the account in view has had no record for a week), from **More → Bring in records**, or by sharing a PDF, photo or CSV to YardMoney. Records go into the account selected in the header unless you choose another.
+
+- **Photograph pages** uses the receipt camera one page at a time. Add each page in order, then read them together so the running balance carries across pages. Photographed pages are deleted once read.
+- **Choose a PDF or photo** reads a statement file the same way.
+- **Choose a CSV file** follows the steps below.
+
+1. Choose a CSV file, or share one to YardMoney.
 2. Choose a UTF-8 CSV file. Commas, semicolons and tabs are detected; quoted commas/newlines, a UTF-8 BOM and CRLF line endings are supported. Limits are 20 MB and 20,000 data rows.
 3. Choose the target account and whether the first row contains column names. Map date and description, then either a signed amount column or separate debit and credit columns. Balance is optional.
 4. Choose the date format explicitly: `dd/MM/yyyy`, `MM/dd/yyyy` or `yyyy-MM-dd`. This resolves dates such as `01/02` without guessing.
