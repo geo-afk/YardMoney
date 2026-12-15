@@ -174,6 +174,7 @@ internal fun ActivityPage(
             { expanded = false },
         )
     Page {
+        StatementPrompt(data, today, open)
         // Swiping sideways moves between record types, and asks the tabs to change the selection
         // so the bar and the list can never disagree about which is showing.
         SectionSwipe(
@@ -395,4 +396,47 @@ internal fun ActivityTypeTabs(selected: String, select: (String) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The statement scanner's way in from Activity. When the account in view has gone a week without a
+ * record it says so and offers a scan; otherwise it is one quiet button.
+ */
+@Composable
+private fun StatementPrompt(data: FinanceSnapshot, today: LocalDate, open: (String) -> Unit) {
+    if (data.ledger.accounts.none { accountSupports(it.account.kind, AccountFeature.STATEMENTS) })
+        return
+    val last = data.ledger.transactions.maxOfOrNull { it.date }?.let(LocalDate::parse)
+    val quiet = last?.let { java.time.temporal.ChronoUnit.DAYS.between(it, today) }
+    if (quiet != null && quiet >= 7)
+        HomePanel {
+            Text(
+                "Catch up from a statement",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "The last record here was $quiet days ago. Scan the bank statement to fill the gap; " +
+                    "you review every row before anything is added.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = { open("statementScan") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Scan statement")
+            }
+        }
+    else
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(
+                onClick = { open("statementImport") },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Default.Description, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Scan or import a statement")
+            }
+        }
 }

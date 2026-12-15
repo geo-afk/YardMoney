@@ -223,6 +223,26 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                 )
         }
         SettingsGroup(
+            "Bring in records",
+            "Scan or import a bank statement",
+            Icons.Default.Description,
+            expanded == "Bring in records",
+            { toggle("Bring in records") },
+        ) {
+            InfoNote(
+                "Photograph the pages, or choose a PDF or CSV your bank gave you. Every row is checked " +
+                    "and shown to you before anything is added. Activity and Home have the same button."
+            )
+            FilledTonalButton(
+                onClick = { open("statementImport") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Default.Description, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Import or scan a statement")
+            }
+        }
+        SettingsGroup(
             "Backup & data",
             "Encrypted backup, export and deletion",
             Icons.Default.Backup,
@@ -230,12 +250,6 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             { toggle("Backup & data") },
         ) {
             BackupPanel(model)
-            OutlinedButton(
-                onClick = { open("statementImport") },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Import transactions")
-            }
             DataControls(model)
         }
         SettingsGroup(

@@ -341,7 +341,19 @@ internal fun DashboardPage(
                         open("transfer")
                     }
                 },
-            )
+            ) +
+                // Only where a bank or card statement exists for the account in view.
+                if (
+                    data.ledger.accounts.any {
+                        accountSupports(it.account.kind, AccountFeature.STATEMENTS)
+                    }
+                )
+                    listOf<@Composable (Modifier) -> Unit>({ m ->
+                        HomeAction("Statement", Icons.Default.Description, HomeBlue, m) {
+                            open("statementImport")
+                        }
+                    })
+                else emptyList()
         val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.chunked(perRow).forEach { row ->

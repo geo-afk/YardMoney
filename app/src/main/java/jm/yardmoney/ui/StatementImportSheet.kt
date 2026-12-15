@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -20,11 +21,29 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.FinanceSnapshot,
-    initialUri: String?, busy: Boolean, close: () -> Unit) {
+    initialUri: String?, busy: Boolean,
+    /** True when [initialUri] is a PDF or photo to scan rather than a CSV file to read. */
+    initialIsScan: Boolean = false,
+    /** The account the person is on; records go there unless they choose another. */
+    initialAccount: String? = null,
+    /** Opens straight into the camera, for "Scan statement" buttons. */
+    startCamera: Boolean = false,
+    close: () -> Unit) {
     val state: StatementImportViewModel = viewModel(key = "statement-import")
     val scope = rememberCoroutineScope()
+    val defaultAccount = initialAccount?.takeIf { id ->
+        data.ledger.accounts.any { it.account.id == id && accountSupports(it.account.kind, AccountFeature.STATEMENTS) }
+    }.orEmpty()
+    // A fresh start keeps the account the sheet was opened for, so it never has to be picked again.
+    fun restart() { state.clear(); state.account = defaultAccount }
+    fun savedMapping() { data.imports.mappings.find { it.accountId == state.account }?.let { state.mapping = it.mapping() } }
+    var shooting by rememberSaveable { mutableStateOf(false) }
+    fun discardPages() {
+        state.pages.forEach { jm.yardmoney.receipts.ReceiptImages.deleteTemporaryCapture(model.app, Uri.parse(it)) }
+        state.pages = emptyList()
+    }
     fun read(uri: Uri) {
-        state.clear(); state.sourceUri = uri.toString(); state.loading = true
+        discardPages(); restart(); state.sourceUri = uri.toString(); state.loading = true
         scope.launch {
             try {
                 val document = withContext(Dispatchers.IO) {
@@ -33,6 +52,7 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
                 }
                 state.document = document
                 state.mapping = StatementCsv.mapping(document)
+                if (state.account.isNotBlank()) savedMapping()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { state.notice = jm.yardmoney.userMessage(e) }
             catch (e: OutOfMemoryError) { state.notice = jm.yardmoney.userMessage(e) }
@@ -42,13 +62,22 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
     // A statement that arrived as a page rather than a file: a PDF or a photograph of one. The
     // text goes through the scanner and comes back as the same document a CSV produces, so
     // everything after this point is the path that already exists.
-    fun scan(uri: Uri) {
-        state.clear(); state.sourceUri = uri.toString(); state.loading = true
+    fun scan(uri: Uri?) {
+        val pages = state.pages.map(Uri::parse)
+        val dayFirst = state.dayFirst
+        restart(); state.dayFirst = dayFirst
+        state.sourceUri = uri?.toString() ?: pages.joinToString("|"); state.loading = true
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    StatementReader(model.app)
-                        .read(uri, state.dayFirst, model.repo.today.year) { state.notice = it }
+                    val reader = StatementReader(model.app)
+                    try {
+                        if (uri != null) reader.read(uri, dayFirst, model.repo.today.year) { state.notice = it }
+                        else reader.readPages(pages, dayFirst, model.repo.today.year) { state.notice = it }
+                    } finally {
+                        // Photographed pages are read once and never kept.
+                        pages.forEach { jm.yardmoney.receipts.ReceiptImages.deleteTemporaryCapture(model.app, it) }
+                    }
                 }
                 state.document = result.document
                 state.mapping = StatementTextParser.mapping()
@@ -64,11 +93,26 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) read(uri) }
     val scanPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scan(uri) }
     LaunchedEffect(initialUri) {
-        if (initialUri != null && state.sourceUri != initialUri) read(Uri.parse(initialUri))
+        if (initialUri != null && state.sourceUri != initialUri) {
+            if (initialIsScan) scan(Uri.parse(initialUri)) else read(Uri.parse(initialUri))
+        } else if (initialUri == null && state.document == null && !state.loading && state.account.isBlank()) {
+            state.account = defaultAccount
+        }
     }
-    fun finish() { state.clear(); close() }
+    LaunchedEffect(Unit) { if (startCamera && state.document == null && state.pages.isEmpty()) shooting = true }
+    fun finish() { discardPages(); state.clear(); close() }
+    if (shooting)
+        ReceiptCamera(
+            onDismiss = { shooting = false },
+            title = if (state.pages.isEmpty()) "Photograph the statement" else "Page ${state.pages.size + 1}",
+            advice = "One page at a time, flat and in good light. Keep every column, and the balance, in frame.",
+            guide = "Tap the text to focus. After each page you can add the next one or start reading.",
+        ) { uri ->
+            shooting = false
+            state.pages = state.pages + uri.toString()
+        }
     val doc = state.document
-    StagedEditSheet("Import transactions", state.stage, busy || state.loading,
+    StagedEditSheet("Import or scan a statement", state.stage, busy || state.loading,
         doc != null && state.stage != "done", ::finish, scrollContent = state.stage != "preview",
         actions = {
             if (state.stage == "preview") Button(
@@ -115,29 +159,45 @@ internal fun StatementImportSheet(model: AppModel, data: jm.yardmoney.data.Finan
             state.notice?.let { Text(it) }
             Button(onClick = ::finish) { Text("Done") }
         } else {
-            Text("Review a statement before adding money records. Amounts below zero are spending; amounts above zero are income.")
-            OutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("text/csv", "text/plain", "application/csv", "application/vnd.ms-excel")) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose CSV file") }
-            MoneyEntrySection("Scan a statement") {
-                Text(
-                    "A PDF statement, or a photograph of one. Its running balance is used to work " +
-                        "out which way each amount went and to check the rows against the page. " +
-                        "Nothing is imported until you have reviewed it, and the page is not saved."
-                )
-                Tick("Dates are day first, such as 01/12 for 1 December", state.dayFirst) {
-                    if (!busy) state.dayFirst = it
-                }
-                OutlinedButton(
-                    enabled = !busy,
-                    onClick = {
-                        scanPicker.launch(
-                            arrayOf("application/pdf", "image/jpeg", "image/png", "image/*")
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Scan statement")
+            Text("Bring a bank or card statement in as records. Nothing is added until you have reviewed every row.")
+            state.account.takeIf { it.isNotBlank() }?.let { id ->
+                data.ledger.accounts.find { it.account.id == id }?.let { row ->
+                    Text("Records go into ${row.account.name}. You can change this after reading the statement.",
+                        style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            if (state.pages.isEmpty()) {
+                Button(
+                    enabled = !busy,
+                    onClick = { shooting = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                ) { Text("Photograph pages") }
+            } else MoneyEntrySection(if (state.pages.size == 1) "1 page photographed" else "${state.pages.size} pages photographed") {
+                Text("Photograph every page, in order, so the running balance can be followed from one to the next.")
+                Button(
+                    enabled = !busy,
+                    onClick = { scan(null) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(if (state.pages.size == 1) "Read this page" else "Read ${state.pages.size} pages") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { shooting = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add a page") }
+                    TextButton(enabled = !busy, onClick = ::discardPages, modifier = Modifier.heightIn(min = 48.dp)) { Text("Start again") }
+                }
+            }
+            OutlinedButton(
+                enabled = !busy,
+                onClick = { scanPicker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/*")) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Choose a PDF or photo") }
+            OutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("text/csv", "text/plain", "application/csv", "application/vnd.ms-excel")) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Choose a CSV file") }
+            Tick("Dates are day first, such as 01/12 for 1 December", state.dayFirst) {
+                if (!busy) state.dayFirst = it
+            }
+            Text(
+                "Scanned pages are read on this phone. Each row's running balance is used to work out " +
+                    "which way the amount went and to check the rows against the page. The pages are not kept.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             state.notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             state.balance?.let { balance ->
                 MoneyEntrySection(

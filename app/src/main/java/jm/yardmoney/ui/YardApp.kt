@@ -110,6 +110,11 @@ private fun MainPages(
     var returnToQuickAdd by rememberSaveable { mutableStateOf(false) }
     var alertText by rememberSaveable { mutableStateOf("") }
     var statementUri by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whether the statement was shared as a page to scan, and whether to open on the camera.
+    var statementScan by rememberSaveable { mutableStateOf(false) }
+    var statementCamera by rememberSaveable { mutableStateOf(false) }
+    // A shared photo could be a receipt or a statement page, so the app asks which.
+    var sharedPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     var txKind by rememberSaveable { mutableStateOf("EXPENSE") }
     var camera by remember { mutableStateOf(false) }
     var cropUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -130,10 +135,11 @@ private fun MainPages(
     }
     val today = model.repo.today
     // New shares wait until the current editor is closed, preserving an unfinished record.
-    LaunchedEffect(pendingCapture, form, quickAdd, camera, cropUri, draftId, busy) {
+    LaunchedEffect(pendingCapture, form, quickAdd, camera, cropUri, draftId, busy, sharedPhoto) {
         if (
             pendingCapture != null &&
                 form == null &&
+                sharedPhoto == null &&
                 !quickAdd &&
                 !camera &&
                 cropUri == null &&
@@ -147,9 +153,12 @@ private fun MainPages(
                         alertText = capture.text.orEmpty()
                         form = "paste"
                     }
-                    "image" -> cropUri = capture.uri.toString()
-                    "csv" -> {
+                    "image" -> sharedPhoto = capture.uri.toString()
+                    "csv",
+                    "pdf" -> {
                         statementUri = capture.uri.toString()
+                        statementScan = capture.type == "pdf"
+                        statementCamera = false
                         form = "statementImport"
                     }
                 }
@@ -425,9 +434,11 @@ private fun MainPages(
                                 quickDraftValues = null
                                 form = route
                             }
-                            route == "statementImport" -> {
+                            route == "statementImport" || route == "statementScan" -> {
                                 statementUri = null
-                                form = route
+                                statementScan = false
+                                statementCamera = route == "statementScan"
+                                form = "statementImport"
                             }
                             else -> form = route
                         }
@@ -534,10 +545,57 @@ private fun MainPages(
         }
 
     if (form == "statementImport")
-        StatementImportSheet(model, data, statementUri, busy) {
+        StatementImportSheet(
+            model,
+            data,
+            statementUri,
+            busy,
+            initialIsScan = statementScan,
+            initialAccount = scope,
+            startCamera = statementCamera,
+        ) {
             statementUri = null
+            statementScan = false
+            statementCamera = false
             form = null
         }
+
+    sharedPhoto?.let { photo ->
+        AlertDialog(
+            onDismissRequest = { sharedPhoto = null },
+            title = { Text("What is this photo?") },
+            text = {
+                Text(
+                    "A receipt is one purchase, read item by item. A statement page is many records, checked against its running balance."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sharedPhoto = null
+                        cropUri = photo
+                    },
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text("Receipt")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        sharedPhoto = null
+                        statementUri = photo
+                        statementScan = true
+                        statementCamera = false
+                        form = "statementImport"
+                    },
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text("Statement page")
+                }
+            },
+        )
+    }
 
     if (form == "paste")
         AlertCaptureSheet(alertText, data, today, close = { form = null }) { kind, draft ->

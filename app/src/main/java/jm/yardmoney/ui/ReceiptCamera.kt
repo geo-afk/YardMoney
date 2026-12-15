@@ -49,7 +49,15 @@ internal fun prepareReceiptCapture(directory: File, failed: (String) -> Unit): F
     }
 
 @Composable
-internal fun ReceiptCamera(onDismiss: () -> Unit, onPhoto: (Uri) -> Unit) {
+internal fun ReceiptCamera(
+    onDismiss: () -> Unit,
+    title: String = "Scan receipt",
+    advice: String =
+        "Keep the full receipt in frame, flatten folds and avoid glare. Check small text is sharp.",
+    guide: String =
+        "Align the paper inside the guide. Tap text to focus; keep both the first line and total visible. For very long receipts, use a sharp imported image.",
+    onPhoto: (Uri) -> Unit,
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var permission by remember {
@@ -161,10 +169,8 @@ internal fun ReceiptCamera(onDismiss: () -> Unit, onPhoto: (Uri) -> Unit) {
                 Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Scan receipt", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "Keep the full receipt in frame, flatten folds and avoid glare. Check small text is sharp."
-                )
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                Text(advice)
                 if (permission)
                     Box(
                         Modifier.fillMaxWidth().height(360.dp).pointerInput(activeCamera) {
@@ -194,10 +200,7 @@ internal fun ReceiptCamera(onDismiss: () -> Unit, onPhoto: (Uri) -> Unit) {
                         }
                     }
                 else Text("Camera permission was declined. You can import a photo instead.")
-                Text(
-                    "Align the paper inside the guide. Tap text to focus; keep both the first line and total visible. For very long receipts, use a sharp imported image.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text(guide, style = MaterialTheme.typography.bodySmall)
                 lighting?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
