@@ -129,7 +129,16 @@ private fun MainPages(
     }
     val scope = selectedAccount?.takeIf { id -> data.ledger.accounts.any { it.account.id == id } }
     val view = remember(data, scope) { scopedFinance(data, scope) }
+    val scopeKind = scope?.let { id -> data.ledger.accounts.find { it.account.id == id }?.account?.kind }
+    // The bar for the chosen account. Everyday accounts and "All accounts" keep the bar the person
+    // set up; every other kind gets its own five slots, renamed to suit it.
+    fun barFor(kind: String?) = accountBar(kind, navigationTabs)
+    val (barTabs, barTitles) = barFor(scopeKind)
     fun selectAccount(id: String?) {
+        // Switching keeps the slot: on a bank account's Plan, choosing a loan lands on its Payoff.
+        val before = barFor(scopeKind).first
+        val after = barFor(id?.let { chosen -> data.ledger.accounts.find { it.account.id == chosen }?.account?.kind }).first
+        tab = tabAfterSwitch(tab, before, after)
         selectedAccount = id
         prefs.edit { putString(Prefs.ACCOUNT_SCOPE, id) }
     }
@@ -202,14 +211,15 @@ private fun MainPages(
                     busy,
                     ::selectAccount,
                     { tab = "Accounts" },
-                    title = tab,
+                    title = barTitles[tab] ?: if (tab == "SavingFor") "Saving for" else tab,
                     // Every tab except More shows figures for the chosen account, so the picker
                     // stays visible wherever the scope applies.
                     showPicker = tab != "More",
                 )
             },
             bottomBar = {
-                if (!expanded) MoneyNavigation(tab, { tab = it }, tabs = navigationTabs)
+                if (!expanded)
+                    MoneyNavigation(tab, { tab = it }, tabs = barTabs, titles = barTitles)
             },
         ) { inset ->
             Row(Modifier.padding(inset)) {
@@ -229,10 +239,11 @@ private fun MainPages(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ) {
-                        navigationTabs
-                            .mapNotNull { name -> allMoneyDestinations.find { it.label == name } }
+                        barTabs
+                            .mapNotNull { name -> navigationDestination(name) }
                             .forEach { destination ->
                                 val label = destination.label
+                                val title = barTitles[label] ?: label
                                 NavigationWithoutTapEffects {
                                     val interaction = remember { MutableInteractionSource() }
                                     val focused by interaction.collectIsFocusedAsState()
@@ -261,11 +272,11 @@ private fun MainPages(
                                                 focused,
                                             )
                                         },
-                                        label = { NavigationSelectionLabel(label, tab == label) },
+                                        label = { NavigationSelectionLabel(title, tab == label) },
                                     )
                                 }
                             }
-                        if ("Accounts" !in navigationTabs)
+                        if ("Accounts" !in barTabs)
                             IconButton(onClick = { tab = "Accounts" }) {
                                 Icon(Icons.Default.AccountBalanceWallet, "Account details")
                             }
@@ -470,6 +481,8 @@ private fun MainPages(
                             "Shop" -> ShoppingPage(model, view, safe, busy, snack)
                             "Insights" -> Page { ReportsPanel(model, view) }
                             "Search" -> SearchPage(view, ::openPage)
+                            in accountToolDestinations.map { it.label } ->
+                                AccountToolPage(destination, data, view, scope, model.repo.today, ::openPage)
                             else -> SettingsPage(model, view) { openPage(it) }
                         }
                     }

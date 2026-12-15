@@ -211,3 +211,30 @@ internal fun accountSupports(kind: String, feature: AccountFeature) =
 
 /** Kinds that may fund the 50/30/20 split; only these can be switched into the budget. */
 internal fun canFundBudget(kind: String) = accountExperience(kind).budgetRole == BudgetRole.FUNDS
+
+/**
+ * The bar for the chosen account: its page names, in order, and the on-screen names that differ.
+ * Everyday accounts and "All accounts" (a null kind) keep the bar the person set up, [saved].
+ */
+internal fun accountBar(
+    kind: String?,
+    saved: List<String>,
+): Pair<List<String>, Map<String, String>> {
+    val experience = kind?.let(::accountExperience)
+    if (experience == null || experience.family == AccountFamily.EVERYDAY)
+        return saved to emptyMap()
+    return (experience.tabs.map { it.destination } + experience.moreTabs).distinct() to
+        experience.tabs
+            .filter { it.label != it.destination }
+            .associate { it.destination to it.label }
+}
+
+/**
+ * Where switching accounts leaves you. A page the new account also has stays; otherwise the same
+ * slot in the new bar, so a bank account's Plan becomes a loan's Payoff; otherwise Home.
+ */
+internal fun tabAfterSwitch(tab: String, before: List<String>, after: List<String>): String {
+    if (tab in after || tab == "Settings") return tab
+    val slot = before.indexOf(tab)
+    return after.getOrNull(slot)?.takeIf { slot in 0 until 5 } ?: "Home"
+}

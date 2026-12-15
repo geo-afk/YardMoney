@@ -60,4 +60,43 @@ class AccountExperienceTest {
     fun unknownKindsFallBackToEverydayMoney() {
         assertEquals(AccountFamily.EVERYDAY, accountFamily("SOMETHING_NEW"))
     }
+
+    @Test
+    fun everydayAccountsKeepTheBarThePersonSetUp() {
+        val saved = listOf("Home", "Activity", "Insights", "Shop", "More", "Search")
+        assertEquals(saved to emptyMap<String, String>(), accountBar(null, saved))
+        assertEquals(saved to emptyMap<String, String>(), accountBar("CURRENT", saved))
+    }
+
+    @Test
+    fun otherAccountsGetTheirOwnRenamedSlots() {
+        val (tabs, titles) = accountBar("LOAN", defaultNavigationTabs)
+        assertEquals(listOf("Home", "Activity", "Payoff", "Insights", "More"), tabs.take(5))
+        assertEquals("Payments", titles["Activity"])
+        assertFalse("Shop" in tabs)
+        assertTrue(tabs.all { navigationDestination(it) != null })
+        FinanceRepository.ACCOUNT_KINDS.forEach { kind ->
+            assertTrue(
+                kind,
+                accountBar(kind, defaultNavigationTabs).first.all {
+                    navigationDestination(it) != null
+                },
+            )
+        }
+    }
+
+    @Test
+    fun switchingAccountsKeepsTheSlot() {
+        val everyday = defaultNavigationTabs
+        val loan = accountBar("LOAN", everyday).first
+        assertEquals("Payoff", tabAfterSwitch("Plan", everyday, loan))
+        assertEquals("Activity", tabAfterSwitch("Activity", everyday, loan))
+        assertEquals("Plan", tabAfterSwitch("Payoff", loan, everyday))
+        val pardna = accountBar("PARDNA", everyday).first
+        assertEquals(
+            "Home",
+            tabAfterSwitch("Insights", everyday + "Insights", pardna),
+        )
+        assertEquals("Settings", tabAfterSwitch("Settings", everyday, loan))
+    }
 }
