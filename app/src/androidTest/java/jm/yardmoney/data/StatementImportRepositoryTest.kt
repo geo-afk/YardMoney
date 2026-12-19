@@ -24,7 +24,7 @@ class StatementImportRepositoryTest {
             nextPayday = today.plusDays(14).toString(), anchorDay = 20, secondDay = 28,
             needsBp = 5000, wantsBp = 3000, savingsBp = 2000,
             periodStart = today.toString(), budgetIncomeMinor = 0), 1000000)
-        cash = repo.dao.readAccounts().single().account.id
+        cash = repo.dao.readAccounts().single { it.account.kind == "CASH" }.account.id
     }
     @After fun close() { db.close() }
 

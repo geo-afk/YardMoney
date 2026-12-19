@@ -56,7 +56,7 @@ class LiveBudgetAndBillsUiTest {
                 ),
                 100000,
             )
-            val cash = repo.snapshot.first().ledger.accounts.single().account.id
+            val cash = repo.snapshot.first().ledger.accounts.single { it.account.kind == "CASH" }.account.id
             repo.saveIncome(10000, "MONTHLY", 10000)
             compose.setContent {
                 // Room emits on its executor; keep the test's UI producer on Android's main thread,
