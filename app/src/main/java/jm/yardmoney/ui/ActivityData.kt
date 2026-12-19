@@ -197,3 +197,161 @@ internal fun activityBins(
         ActivityBin(first, last, Money.sum(rows.map { it.amountMinor }), rows.size)
     }
 }
+
+/*
+ * The Activity tabs each account shows. Bank accounts and "All accounts" keep the five record kinds;
+ * every other account gets the views that make sense for it, such as a savings account's deposits
+ * and withdrawals or a pardna's throws and payouts. A tab is a filter over records, so nothing is
+ * stored differently: a deposit is a transfer that lands in the account in view.
+ */
+
+/** One Activity tab: its [key], the [label] on the tab, and the sign its amounts carry. */
+internal data class ActivityTab(val key: String, val label: String, val sign: String = "")
+
+/** Tab keys beyond the record kinds. */
+internal object ActivityTabKeys {
+    /** Every record on the account. */
+    const val ALL = "ALL"
+    /** Transfers into the account in view. */
+    const val DEPOSIT = "DEPOSIT"
+    /** Transfers out of the account in view. */
+    const val WITHDRAWAL = "WITHDRAWAL"
+}
+
+private fun tab(key: String, label: String) =
+    ActivityTab(
+        key,
+        label,
+        when (key) {
+            "EXPENSE",
+            ActivityTabKeys.WITHDRAWAL -> "−"
+            "INCOME",
+            "REFUND",
+            ActivityTabKeys.DEPOSIT -> "+"
+            else -> ""
+        },
+    )
+
+private val everydayTabs = recordKinds.map { (key, label) -> tab(key, label) }
+
+/**
+ * The tabs for an account of [kind], in order; the first is where the page opens. A null kind is
+ * "All accounts". [receivesPay] is true when pay is set to land in this account, so a cash account
+ * calls its income Income rather than Add cash.
+ */
+internal fun activityTabs(kind: String?, receivesPay: Boolean = false): List<ActivityTab> =
+    when (kind?.let(::accountFamily)) {
+        null,
+        AccountFamily.EVERYDAY -> everydayTabs
+        AccountFamily.CASH ->
+            listOf(
+                tab("EXPENSE", "Expenses"),
+                tab("TRANSFER", "Transfers"),
+                tab(ActivityTabKeys.DEPOSIT, "Deposits"),
+                tab("INCOME", if (receivesPay) "Income" else "Add cash"),
+                tab("REFUND", "Refunds"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.SAVINGS ->
+            listOf(
+                tab(ActivityTabKeys.DEPOSIT, "Deposits"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Withdrawals"),
+                tab("INCOME", "Interest"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.EMERGENCY ->
+            listOf(
+                tab(ActivityTabKeys.ALL, "Activity"),
+                tab("INCOME", "Income"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.PARDNA ->
+            listOf(
+                tab(ActivityTabKeys.DEPOSIT, "Throws"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Payouts"),
+                tab("INCOME", "Income"),
+                tab("REFUND", "Refunds"),
+                tab("EXPENSE", "Expenses"),
+            )
+        AccountFamily.CARD ->
+            listOf(
+                tab("EXPENSE", "Purchases"),
+                tab(ActivityTabKeys.DEPOSIT, "Payments"),
+                tab("REFUND", "Refunds"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.LOAN ->
+            listOf(
+                tab(ActivityTabKeys.DEPOSIT, "Repayments"),
+                tab("EXPENSE", "Fees and charges"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.INVESTMENT ->
+            listOf(
+                tab(ActivityTabKeys.DEPOSIT, "Contributions"),
+                tab("INCOME", "Dividends"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Withdrawals"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.BOND ->
+            listOf(
+                tab("INCOME", "Coupons"),
+                tab(ActivityTabKeys.DEPOSIT, "Bought"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Paid out"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+        AccountFamily.INSURANCE ->
+            listOf(
+                tab("EXPENSE", "Premiums"),
+                tab("INCOME", "Claims"),
+                tab("ADJUSTMENT", "Adjustments"),
+            )
+    }
+
+/**
+ * The tabs for what [data] shows: one account's own, or the everyday five for all accounts. Pay
+ * "lands" in a cash account when it is the chosen income account.
+ */
+internal fun activityTabs(data: jm.yardmoney.data.FinanceSnapshot): List<ActivityTab> {
+    val one = data.ledger.accounts.singleOrNull()?.account
+    return activityTabs(one?.kind, one != null && data.ledger.profile?.incomeAccountId == one.id)
+}
+
+/**
+ * Whether [tx] belongs under the tab [key]. Deposits and withdrawals need the account in view,
+ * [accountId], and its entries, [entries], to tell money arriving from money leaving.
+ */
+internal fun activityMatches(
+    key: String,
+    tx: MoneyTransaction,
+    accountId: String?,
+    entries: Map<String, List<jm.yardmoney.data.AccountEntry>>,
+): Boolean =
+    when (key) {
+        ActivityTabKeys.ALL -> true
+        ActivityTabKeys.DEPOSIT,
+        ActivityTabKeys.WITHDRAWAL -> {
+            val signed =
+                entries[tx.id].orEmpty().filter { it.accountId == accountId }.sumOf { it.signedMinor }
+            tx.kind == "TRANSFER" &&
+                accountId != null &&
+                if (key == ActivityTabKeys.DEPOSIT) signed > 0 else signed < 0
+        }
+        else -> tx.kind == key
+    }
+
+/** Records under the tab [key] dated [from] through [to], newest first. */
+internal fun activityTabRecords(
+    data: jm.yardmoney.data.FinanceSnapshot,
+    key: String,
+    from: LocalDate,
+    to: LocalDate,
+): List<MoneyTransaction> {
+    val first = from.toString()
+    val last = to.toString()
+    val accountId = data.ledger.accounts.singleOrNull()?.account?.id
+    val entries = data.accountEntries.groupBy { it.transactionId }
+    return data.ledger.transactions
+        .filter { it.date >= first && it.date <= last && activityMatches(key, it, accountId, entries) }
+        .sortedWith(compareByDescending<MoneyTransaction> { it.date }.thenBy { it.id })
+}

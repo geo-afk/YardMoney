@@ -40,7 +40,12 @@ internal fun ActivityPage(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val start = LocalDate.parse(requireNotNull(data.ledger.profile).periodStart)
-    var kind by rememberSaveable { mutableStateOf("EXPENSE") }
+    // The tabs this account shows; the page opens on the first. A tab saved for another account,
+    // or by an older version, falls back to it.
+    val tabs = remember(data.ledger.accounts, data.ledger.profile) { activityTabs(data) }
+    var savedKind by rememberSaveable { mutableStateOf(tabs.first().key) }
+    val kind = savedKind.takeIf { saved -> tabs.any { it.key == saved } } ?: tabs.first().key
+    val currentTab = tabs.first { it.key == kind }
     var savedRange by rememberSaveable { mutableStateOf("PERIOD") }
     // A range saved by an older version (such as "SIX_MONTHS") falls back to the pay period.
     val range = savedRange.takeIf { it in activityRanges } ?: "PERIOD"
@@ -55,9 +60,8 @@ internal fun ActivityPage(
     var pickingDates by rememberSaveable { mutableStateOf(false) }
     var receiptsOpen by rememberSaveable { mutableStateOf(false) }
     val earliest =
-        remember(data.ledger.transactions, kind) {
-            data.ledger.transactions
-                .filter { it.kind == kind }
+        remember(data, kind) {
+            activityTabRecords(data, kind, LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31))
                 .minOfOrNull { it.date }
                 ?.let(LocalDate::parse)
         }
@@ -76,9 +80,8 @@ internal fun ActivityPage(
     fun matches(tx: MoneyTransaction) =
         (tx.description + " " + tx.category + " " + tx.date).contains(query.trim(), true)
     val records =
-        remember(data.ledger.transactions, kind, window, query) {
-            activityRecords(data.ledger.transactions, kind, window.from, window.seen)
-                .filter(::matches)
+        remember(data, kind, window, query) {
+            activityTabRecords(data, kind, window.from, window.seen).filter(::matches)
         }
     val bins =
         remember(records, window) {
@@ -92,13 +95,12 @@ internal fun ActivityPage(
     // comparison sentence (the same days, so a half-finished week is not set against a whole one).
     // "All" has nothing before it, so neither shows; nor do they before any history exists.
     val (typical, previousTotal) =
-        remember<Pair<Long?, Long?>>(data.ledger.transactions, kind, window, query) {
+        remember<Pair<Long?, Long?>>(data, kind, window, query) {
             val prior = window.previous ?: return@remember null to null
             val wholeFrom = prior.first
             val wholeTo = window.from.minusDays(1)
             val rows =
-                activityRecords(data.ledger.transactions, kind, wholeFrom, wholeTo)
-                    .filter(::matches)
+                activityTabRecords(data, kind, wholeFrom, wholeTo).filter(::matches)
             if (rows.isEmpty()) null to null
             else {
                 val wholeBins =
@@ -122,7 +124,7 @@ internal fun ActivityPage(
             records.filter {
                 it.date >= selected.start.toString() && it.date <= selected.end.toString()
             }
-    val label = recordKinds.getValue(kind)
+    val label = currentTab.label
     val model =
         ActivityChartModel(
             label,
@@ -178,16 +180,16 @@ internal fun ActivityPage(
         // Swiping sideways moves between record types, and asks the tabs to change the selection
         // so the bar and the list can never disagree about which is showing.
         SectionSwipe(
-            recordKinds.keys.toList(),
+            tabs.map { it.key },
             kind,
             {
                 keyboard?.hide()
-                kind = it
+                savedKind = it
             },
         ) {
-            ActivityTypeTabs(kind) {
+            ActivityTypeTabs(kind, tabs.map { it.key to it.label }) {
                 keyboard?.hide()
-                kind = it
+                savedKind = it
             }
             HomePanel {
                 ActivityChartBody(
@@ -237,13 +239,16 @@ internal fun ActivityPage(
                     DesignChip("All dates", false, { selectedDate = "ALL" })
                 }
             HomeSectionTitle(
-                when (kind) {
-                    "EXPENSE" -> "Expense records"
-                    "TRANSFER" -> "Transfer records"
-                    "REFUND" -> "Refund records"
-                    "ADJUSTMENT" -> "Adjustment records"
-                    else -> "Income records"
-                },
+                // The everyday kinds keep their record headings; an account's own tabs use theirs.
+                if (label != recordKinds[kind]) label
+                else
+                    when (kind) {
+                        "EXPENSE" -> "Expense records"
+                        "TRANSFER" -> "Transfer records"
+                        "REFUND" -> "Refund records"
+                        "ADJUSTMENT" -> "Adjustment records"
+                        else -> "Income records"
+                    },
                 "${visible.size} records · ${Money.format(Money.sum(visible.map { it.amountMinor }))}",
             )
             HomePanel {
@@ -263,12 +268,7 @@ internal fun ActivityPage(
                         listOf(tx.category, accounts)
                             .filter { it.isNotBlank() }
                             .joinToString(" · "),
-                        (when (kind) {
-                            "EXPENSE" -> "−"
-                            "INCOME",
-                            "REFUND" -> "+"
-                            else -> ""
-                        }) + Money.format(tx.amountMinor),
+                        currentTab.sign + Money.format(tx.amountMinor),
                         categoryIdentity(tx.category).icon,
                         when {
                             tx.category.contains("grocer", true) ->
@@ -353,9 +353,13 @@ internal fun designDate(date: LocalDate, year: Boolean = false): String =
 
 /** Drag to reveal choices without changing the current filter; tap to select. */
 @Composable
-internal fun ActivityTypeTabs(selected: String, select: (String) -> Unit) {
+internal fun ActivityTypeTabs(
+    selected: String,
+    tabs: List<Pair<String, String>> = recordKinds.map { it.key to it.value },
+    select: (String) -> Unit,
+) {
     val state = rememberLazyListState()
-    val options = recordKinds.entries.toList()
+    val options = tabs.map { (key, value) -> TabOption(key, value) }
     LaunchedEffect(selected) {
         val index = options.indexOfFirst { it.key == selected }
         if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index })
@@ -461,3 +465,5 @@ private fun RecordButton(open: (String) -> Unit) {
         Text("Record")
     }
 }
+
+private data class TabOption(val key: String, val value: String)
