@@ -152,13 +152,6 @@ internal fun accountKindIcon(kind: String): ImageVector =
         else -> Icons.Default.Payments
     }
 
-/**
- * The bright tint of a kind, for marking the chosen account on the dark header and its home: the
- * same hue family as [accountKindHue], light enough to read against the app's dark surfaces.
- */
-internal fun accountAccent(kind: String) =
-    androidx.compose.ui.graphics.Color.hsl(accountKindHue(kind).toFloat(), .72f, .66f)
-
 /** The hue family each kind sits in, so accounts of a kind read together at a glance. */
 internal fun accountKindHue(kind: String) =
     when (kind) {

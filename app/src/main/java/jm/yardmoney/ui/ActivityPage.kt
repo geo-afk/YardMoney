@@ -1,5 +1,7 @@
 package jm.yardmoney.ui
 
+import androidx.compose.foundation.shape.CircleShape
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -7,7 +9,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -224,7 +225,7 @@ internal fun ActivityPage(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                shape = RoundedCornerShape(24.dp),
+                shape = MaterialTheme.shapes.large,
                 colors =
                     OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -282,9 +283,9 @@ internal fun ActivityPage(
                         categoryIdentity(tx.category).icon,
                         when {
                             tx.category.contains("grocer", true) ->
-                                androidx.compose.ui.graphics.Color(0xFFFF805C)
-                            tx.category.contains("utilit", true) -> HomePurple
-                            else -> HomeBlue
+                                yardColors().overdue
+                            tx.category.contains("utilit", true) -> yardColors().hue(YardHue.PLUM)
+                            else -> yardColors().hue(YardHue.MOVE)
                         },
                         // The date on its own line, rather than third in a run of separators.
                         secondary = designDate(LocalDate.parse(tx.date), year = true),
@@ -295,7 +296,7 @@ internal fun ActivityPage(
                     OutlinedButton(
                         onClick = { shown += 3 },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(28.dp),
+                        shape = MaterialTheme.shapes.large,
                     ) {
                         Text(
                             "Show ${minOf(3, visible.size - shown)} more",
@@ -349,7 +350,7 @@ internal fun DesignChip(
             Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
         },
         modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.large,
         colors =
             FilterChipDefaults.filterChipColors(
                 selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -379,7 +380,7 @@ internal fun ActivityTypeTabs(
         state = state,
         modifier =
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(50.dp))
+                .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .testTag("Activity type filters")
                 .selectableGroup(),
@@ -389,7 +390,7 @@ internal fun ActivityTypeTabs(
         items(options, key = { it.key }) { entry ->
             val active = entry.key == selected
             Box(
-                Modifier.clip(RoundedCornerShape(50.dp))
+                Modifier.clip(CircleShape)
                     .background(
                         if (active) MaterialTheme.colorScheme.primary
                         else androidx.compose.ui.graphics.Color.Transparent

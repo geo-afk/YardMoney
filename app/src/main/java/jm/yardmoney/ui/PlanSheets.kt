@@ -3,7 +3,6 @@ package jm.yardmoney.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -263,8 +262,8 @@ internal fun RecurringEditorContent(
             }
             if (match != null)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, HomeAmber),
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(1.dp, yardColors().warning),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Column(
@@ -273,7 +272,7 @@ internal fun RecurringEditorContent(
                     ) {
                         Text(
                             "Looks like one you already recorded",
-                            color = HomeAmber,
+                            color = yardColors().warning,
                             fontWeight = FontWeight.Bold,
                         )
                         PlanMuted(
@@ -311,7 +310,7 @@ private fun PlanTextField(
         Modifier.fillMaxWidth(),
         label = { Text(label) },
         singleLine = singleLine,
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.medium,
         colors =
             TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -337,16 +336,16 @@ internal fun SafeExplanation(
             Surface(
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(30.dp),
+                shape = MaterialTheme.shapes.extraLarge,
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Safe to spend today", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("Safe to spend today", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                     Text(
                         Money.format(result.dailyMinor ?: 0),
-                        fontSize = 48.sp,
+                        style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = PlanDisplayFont,
                     )
@@ -430,13 +429,13 @@ private fun ExplanationRow(label: String, subtitle: String, amount: Long) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             if (subtitle.isNotEmpty()) PlanMuted(subtitle)
         }
         Text(
             if (amount < 0) "−${Money.format(-amount)}" else Money.format(amount),
             fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
+            style = MaterialTheme.typography.titleMedium,
         )
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -462,7 +461,7 @@ private fun PlanSelectField(
             modifier =
                 Modifier.fillMaxWidth()
                     .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-            shape = RoundedCornerShape(22.dp),
+            shape = MaterialTheme.shapes.medium,
             colors =
                 TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,

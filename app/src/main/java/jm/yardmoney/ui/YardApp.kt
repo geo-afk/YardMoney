@@ -61,7 +61,11 @@ fun YardApp(
                             else DataUnavailable(model, message)
                         }
                     current.ledger.profile == null -> SetupPage(model, busy)
-                    else -> MainPages(model, current, busy, pendingCapture, captureConsumed)
+                    // The app's type faces reach the pages and every sheet and form opened over them.
+                    else ->
+                        HomeDesignTheme {
+                            MainPages(model, current, busy, pendingCapture, captureConsumed)
+                        }
                 }
                 if (message != null && current != null)
                     AlertDialog(
@@ -565,8 +569,8 @@ private fun MainPages(
     }
     val expanded =
         with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
-    // One theme and one header on every tab.
-    HomeDesignTheme {
+    // One header on every tab; colours and type come from the theme around MainPages.
+    run {
         Scaffold(
             snackbarHost = { SnackbarHost(snack) },
             topBar = {

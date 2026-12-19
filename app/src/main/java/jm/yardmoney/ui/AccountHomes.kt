@@ -2,7 +2,6 @@ package jm.yardmoney.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -34,8 +33,6 @@ import jm.yardmoney.data.*
  * and payment schedule, so every figure is worked out in exactly one place.
  */
 
-private val HeroInk = Color(0xFF06291D)
-
 /** What the hero card says: a label, the one figure that matters, and a line under it. */
 internal data class AccountHero(
     val label: String,
@@ -61,7 +58,7 @@ internal fun AccountHome(
     val hero = remember(view, all, today) { accountHero(all, view, row, today) }
     val actions = accountActions(all, row, today)
     Page {
-        AccountHeroCard(hero, accountAccent(account.kind))
+        AccountHeroCard(hero, account.kind)
         val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.chunked(perRow).forEach { line ->
@@ -70,7 +67,7 @@ internal fun AccountHome(
                         HomeAction(
                             action.label,
                             action.icon,
-                            accountAccent(account.kind),
+                            accountColor(account.kind),
                             Modifier.weight(1f),
                         ) {
                             open(action.route)
@@ -131,21 +128,25 @@ internal fun AccountHome(
 }
 
 @Composable
-private fun AccountHeroCard(hero: AccountHero, accent: Color) {
+private fun AccountHeroCard(hero: AccountHero, kind: String) {
+    val tokens = yardColors()
+    val ink = tokens.onAccountContainer(kind)
     Card(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             contentDescription = "${hero.label}: ${hero.figure}. ${hero.detail}"
         },
-        shape = RoundedCornerShape(32.dp),
-        colors = CardDefaults.cardColors(containerColor = accent, contentColor = HeroInk),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors =
+            CardDefaults.cardColors(
+                containerColor = tokens.accountContainer(kind),
+                contentColor = ink,
+            ),
     ) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(hero.label, style = MaterialTheme.typography.titleMedium)
             Text(
                 hero.figure,
-                fontSize = 44.sp,
-                lineHeight = 50.sp,
-                fontFamily = PlanDisplayFont,
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.semantics { heading() },
             )
@@ -154,8 +155,8 @@ private fun AccountHeroCard(hero: AccountHero, accent: Color) {
                 LinearProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(10.dp),
-                    color = HeroInk,
-                    trackColor = HeroInk.copy(alpha = .22f),
+                    color = tokens.account(kind),
+                    trackColor = ink.copy(alpha = .18f),
                     gapSize = 0.dp,
                     drawStopIndicator = {},
                 )
@@ -729,7 +730,8 @@ private fun PardnaRounds(all: FinanceSnapshot, row: AccountBalance, today: Local
             runCatching { PardnaMath.validate(it) }.isSuccess
         } ?: return
     val progress = PardnaMath.progress(plan, today)
-    val accent = accountAccent(row.account.kind)
+    val tokens = yardColors()
+    val accent = tokens.account(row.account.kind)
     HomePanel {
         HomeSectionTitle(
             "The rounds",
@@ -749,7 +751,7 @@ private fun PardnaRounds(all: FinanceSnapshot, row: AccountBalance, today: Local
                                     done -> MaterialTheme.colorScheme.primary
                                     else -> MaterialTheme.colorScheme.surfaceContainerHighest
                                 },
-                                RoundedCornerShape(8.dp),
+                                MaterialTheme.shapes.extraSmall,
                             )
                             .semantics {
                                 contentDescription =
@@ -763,7 +765,11 @@ private fun PardnaRounds(all: FinanceSnapshot, row: AccountBalance, today: Local
                             "$round",
                             style = MaterialTheme.typography.labelMedium,
                             color =
-                                if (yours || done) HeroInk else MaterialTheme.colorScheme.onSurface,
+                                when {
+                                    yours -> tokens.onHue(accountKindHue(row.account.kind))
+                                    done -> MaterialTheme.colorScheme.onPrimary
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
                             textAlign = TextAlign.Center,
                         )
                     }

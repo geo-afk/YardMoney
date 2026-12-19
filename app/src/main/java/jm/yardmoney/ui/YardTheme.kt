@@ -29,9 +29,10 @@ internal val themePresets =
         "Nord" to ThemePreset(0xFF2E3440, 0xFF3B4252, 0xFF88C0D0),
         "Tokyo Night" to ThemePreset(0xFF1A1B26, 0xFF24283B, 0xFFBB9AF7),
         "Rose Pine" to ThemePreset(0xFF191724, 0xFF26233A, 0xFFEBBCBA),
+        // The deep green look Home used to force on dark mode, now a theme you can pick.
+        "YardMoney Classic" to ThemePreset(0xFF0C1411, 0xFF1C2B24, 0xFF31D998),
     )
 internal val appearanceModes = listOf("System", "Light", "Dark", "AMOLED") + themePresets.keys
-internal val LocalReferencePalette = staticCompositionLocalOf { true }
 
 private fun SharedPreferences.appearance() =
     Appearance(
@@ -207,14 +208,10 @@ internal fun YardTheme(content: @Composable () -> Unit) {
                 small = RoundedCornerShape(appearance.corners.radius.dp),
                 medium = RoundedCornerShape((appearance.corners.radius + 8).dp),
                 large = RoundedCornerShape((appearance.corners.radius + 16).dp),
-                extraLarge = RoundedCornerShape(32.dp),
+                extraLarge = RoundedCornerShape((appearance.corners.radius + 20).dp),
             ),
         content = {
             CompositionLocalProvider(
-                LocalReferencePalette provides
-                    (appearance.mode in listOf("System", "Dark") &&
-                        !appearance.dynamic &&
-                        appearance.accent == 0xFF145D4D.toInt()),
                 LocalMotion provides appearance.motion,
                 LocalLayoutSpacing provides appearance.spacing.gap.dp,
                 content = content,

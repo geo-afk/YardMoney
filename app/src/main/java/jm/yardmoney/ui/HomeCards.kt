@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.*
@@ -66,7 +65,7 @@ internal fun SavingsPlacesCard(all: FinanceSnapshot, today: LocalDate, open: (St
         HomeSectionTitle("Where your savings are", Money.format(breakdown.totalMinor))
         if (breakdown.totalMinor > 0) {
             Row(
-                Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)).semantics {
+                Modifier.fillMaxWidth().height(14.dp).clip(MaterialTheme.shapes.extraSmall).semantics {
                     contentDescription =
                         breakdown.places.indices.joinToString { "${breakdown.places[it].label} ${percents[it]}%" }
                 }

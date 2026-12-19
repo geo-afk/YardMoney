@@ -608,7 +608,7 @@ private fun PoliciesDetail(
                                 PolicyStatus.LAPSED -> MaterialTheme.colorScheme.error
                                 PolicyStatus.DUE,
                                 PolicyStatus.IN_GRACE,
-                                PolicyStatus.RENEWAL_DUE -> HomeAmber
+                                PolicyStatus.RENEWAL_DUE -> yardColors().warning
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                     )

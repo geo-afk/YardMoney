@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
@@ -38,37 +37,14 @@ import jm.yardmoney.ui.charts.ChartMath
 import jm.yardmoney.ui.charts.ChartNote
 import jm.yardmoney.ui.charts.MeterBar
 
-internal val HomeGreen = Color(0xFF31D998)
-internal val HomeBlue = Color(0xFF6AA7FF)
-internal val HomePurple = Color(0xFFB58CFF)
-internal val HomeAmber = Color(0xFFF6BC35)
-internal val HomeInk = Color(0xFF06291D)
-
-/** Reference palette in dark mode; light mode and user-selected accents remain supported. */
+/**
+ * The app's shell theme. It used to swap in a fixed green palette on dark mode; now it only adds
+ * the app's type faces, so every screen shows exactly the colours Settings produced. The green
+ * look lives on as the "YardMoney Classic" appearance.
+ */
 @Composable
 internal fun HomeDesignTheme(enabled: Boolean = true, content: @Composable () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val dark = c.surface.red + c.surface.green + c.surface.blue < 1.5f
-    val colors =
-        if (enabled && dark && LocalReferencePalette.current)
-            c.copy(
-                primary = HomeGreen,
-                onPrimary = HomeInk,
-                background = Color(0xFF0C1411),
-                surface = Color(0xFF0C1411),
-                onBackground = Color(0xFFEAF3EE),
-                onSurface = Color(0xFFEAF3EE),
-                onSurfaceVariant = Color(0xFF9DB2A9),
-                surfaceContainerLow = Color(0xFF151F1A),
-                surfaceContainer = Color(0xFF1C2B24),
-                surfaceContainerHigh = Color(0xFF1C2B24),
-                surfaceContainerHighest = Color(0xFF26382F),
-                outlineVariant = Color(0xFF2B4035),
-            )
-        else c
-    // The app's type rides with its colours, so every screen drawn in this theme (the app shell,
-    // sheets and previews alike) reads the same.
-    MaterialTheme(colorScheme = colors) { if (enabled) AppTypeTheme(content) else content() }
+    if (enabled) AppTypeTheme(content) else content()
 }
 
 @Composable
@@ -105,7 +81,7 @@ internal fun HomeHeader(
                     )
                 Text(
                     if (title == "Home") "YardMoney" else title,
-                    fontSize = if (title == "Home") 24.sp else 28.sp,
+                    style = MaterialTheme.typography.headlineSmall,
                     // Every tab title, the app name included, uses the display face.
                     fontFamily = PlanDisplayFont,
                     fontWeight = FontWeight.Bold,
@@ -115,7 +91,7 @@ internal fun HomeHeader(
         val wallet: @Composable () -> Unit = {
             FilledIconButton(
                 onClick = showAccounts,
-                shape = RoundedCornerShape(16.dp),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.size(48.dp),
                 colors =
                     IconButtonDefaults.filledIconButtonColors(
@@ -131,12 +107,12 @@ internal fun HomeHeader(
                 OutlinedButton(
                     onClick = { choosing = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(32.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
                     // The chosen account's colour marks which account the whole app is about.
                     border =
                         BorderStroke(
                             if (chosen == null) 1.dp else 2.dp,
-                            chosen?.let { accountAccent(it.kind) }
+                            chosen?.let { accountColor(it.kind) }
                                 ?: MaterialTheme.colorScheme.outlineVariant,
                         ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -145,7 +121,7 @@ internal fun HomeHeader(
                         chosen?.let { accountKindIcon(it.kind) } ?: Icons.Default.Wallet,
                         null,
                         Modifier.size(18.dp),
-                        tint = chosen?.let { accountAccent(it.kind) } ?: LocalContentColor.current,
+                        tint = chosen?.let { accountColor(it.kind) } ?: LocalContentColor.current,
                     )
                     Text(
                         label,
@@ -192,7 +168,7 @@ internal fun HomeHeader(
                                     Icon(
                                         accountKindIcon(row.account.kind),
                                         null,
-                                        tint = accountAccent(row.account.kind),
+                                        tint = accountColor(row.account.kind),
                                     )
                                 },
                                 trailingIcon = {
@@ -285,7 +261,7 @@ internal fun DashboardPage(
             Modifier.fillMaxWidth().clickable(onClickLabel = "How safe to spend is worked out") {
                 open("safeExplanation")
             },
-            shape = RoundedCornerShape(32.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             colors =
                 CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -296,9 +272,8 @@ internal fun DashboardPage(
                 Text("Safe to spend today", style = MaterialTheme.typography.titleMedium)
                 Text(
                     Money.format(safe.dailyMinor ?: 0),
-                    fontSize = 52.sp,
+                    style = MaterialTheme.typography.displaySmall,
                     fontFamily = PlanDisplayFont,
-                    lineHeight = 60.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -369,17 +344,17 @@ internal fun DashboardPage(
                     }
                 },
                 { m ->
-                    HomeAction("Cash out", Icons.Outlined.LocalAtm, HomeAmber, m) {
+                    HomeAction("Cash out", Icons.Outlined.LocalAtm, yardColors().warning, m) {
                         open("cashOut")
                     }
                 },
                 { m ->
-                    HomeAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, HomeBlue, m) {
+                    HomeAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, yardColors().hue(YardHue.MOVE), m) {
                         open("scan")
                     }
                 },
                 { m ->
-                    HomeAction("Transfer", Icons.Default.SwapHoriz, HomePurple, m) {
+                    HomeAction("Transfer", Icons.Default.SwapHoriz, yardColors().hue(YardHue.PLUM), m) {
                         open("transfer")
                     }
                 },
@@ -391,7 +366,7 @@ internal fun DashboardPage(
                     }
                 )
                     listOf<@Composable (Modifier) -> Unit>({ m ->
-                        HomeAction("Statement", Icons.Default.Description, HomeBlue, m) {
+                        HomeAction("Statement", Icons.Default.Description, yardColors().hue(YardHue.MOVE), m) {
                             open("statementImport")
                         }
                     })
@@ -412,7 +387,7 @@ internal fun DashboardPage(
                 items(recentExpenses, key = { it.id }) { tx ->
                     OutlinedButton(
                         onClick = { open("repeat:${tx.id}") },
-                        shape = RoundedCornerShape(28.dp),
+                        shape = MaterialTheme.shapes.large,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Text(
@@ -454,7 +429,7 @@ internal fun DashboardPage(
             }
             val over = usage.allocation.indices.filter { usage.used[it] > usage.allocation[it] }
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Text(
@@ -493,9 +468,9 @@ internal fun DashboardPage(
                     detail,
                     if (row.fulfilledMinor > 0) "Part paid" else Money.format(row.remainingMinor),
                     homeBillIcon(c.name),
-                    if (c.name.contains("water", true)) HomeBlue else HomePurple,
+                    if (c.name.contains("water", true)) yardColors().hue(YardHue.MOVE) else yardColors().hue(YardHue.PLUM),
                     amountColor =
-                        if (row.fulfilledMinor > 0) HomeAmber
+                        if (row.fulfilledMinor > 0) yardColors().warning
                         else MaterialTheme.colorScheme.onSurface,
                     click = { open("pay:${c.id}") },
                 )
@@ -512,7 +487,7 @@ internal fun DashboardPage(
                     "${Money.format(it.fulfilledMinor)} of ${Money.format(it.commitment.amountMinor)} paid"
                 } ?: "Add a scheduled payment",
                 partner?.let { homeFraction(it.fulfilledMinor, it.commitment.amountMinor) } ?: 0f,
-                HomeAmber,
+                yardColors().warning,
                 tileModifier,
                 click = { open(partner?.let { "editCommit:${it.commitment.id}" } ?: "commitment") },
             )
@@ -523,7 +498,7 @@ internal fun DashboardPage(
                     "${Money.format(it.savedMinor)} of ${Money.format(it.goal.targetMinor)}"
                 } ?: "Save for what matters",
                 goal?.let { homeFraction(it.savedMinor, it.goal.targetMinor) } ?: 0f,
-                HomePurple,
+                yardColors().hue(YardHue.PLUM),
                 tileModifier,
                 click = { open(if (goal != null) "plan" else "goal") },
             )
@@ -574,7 +549,7 @@ internal fun DashboardPage(
                     listOf(type, accountNames).filter { it.isNotBlank() }.joinToString(" · "),
                     sign + Money.format(tx.amountMinor),
                     categoryIdentity(tx.category).icon,
-                    if (tx.category.contains("grocer", true)) Color(0xFFFF805C) else HomeBlue,
+                    if (tx.category.contains("grocer", true)) yardColors().overdue else yardColors().hue(YardHue.MOVE),
                     click = { open("editTx:${tx.id}") },
                 )
             }
@@ -582,7 +557,7 @@ internal fun DashboardPage(
                 onClick = { open("activity") },
                 modifier = Modifier.fillMaxWidth(),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(28.dp),
+                shape = MaterialTheme.shapes.large,
             ) {
                 Text("See all activity", color = MaterialTheme.colorScheme.onSurface)
             }
@@ -621,7 +596,7 @@ internal fun HomeAction(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
@@ -636,7 +611,7 @@ internal fun HomeAction(
 internal fun HomePanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
@@ -653,8 +628,7 @@ internal fun HomeSectionTitle(title: String, detail: String) {
         Text(
             title,
             modifier.semantics { heading() },
-            fontSize = 20.sp,
-            lineHeight = 26.sp,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -716,7 +690,7 @@ internal fun HomeRecord(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -767,7 +741,7 @@ private fun HomeProgressTile(
     Surface(
         onClick = click,
         modifier = modifier,
-        shape = RoundedCornerShape(26.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -776,7 +750,7 @@ private fun HomeProgressTile(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(8.dp),

@@ -365,7 +365,7 @@ internal fun RecordSheet(
                                     choice.icon,
                                     null,
                                     tint =
-                                        row?.let { accountAccent(it.account.kind) }
+                                        row?.let { accountColor(it.account.kind) }
                                             ?: MaterialTheme.colorScheme.primary,
                                 )
                                 Column(Modifier.weight(1f)) {
