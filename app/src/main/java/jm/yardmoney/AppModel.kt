@@ -41,6 +41,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         act(successMessage = null) {
             app.storage.removeExpiredTempReceipts()
             repo.materializeBills()
+            // Someone whose pay is already split, with no savings account yet, gets one once.
+            repo.ensureSavingsAccount()
         }
     }
 

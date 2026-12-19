@@ -58,6 +58,19 @@ interface FinanceDao {
 
     @Query("DELETE FROM insurance_policies WHERE id=:id") suspend fun deletePolicy(id: String)
 
+    @Query("SELECT * FROM insurance_claims ORDER BY filedDate DESC, id")
+    suspend fun readClaims(): List<InsuranceClaim>
+
+    @Query("SELECT * FROM insurance_claims WHERE id=:id")
+    suspend fun claim(id: String): InsuranceClaim?
+
+    @Query("SELECT COUNT(*) FROM insurance_claims WHERE accountId=:id")
+    suspend fun claimCount(id: String): Int
+
+    @Upsert suspend fun put(claim: InsuranceClaim)
+
+    @Query("DELETE FROM insurance_claims WHERE id=:id") suspend fun deleteClaim(id: String)
+
     @Query("SELECT * FROM goal_items ORDER BY rowid") suspend fun readGoalItems(): List<GoalItem>
 
     @Query("SELECT * FROM goal_items WHERE goalId=:id") suspend fun goalItems(id: String): List<GoalItem>

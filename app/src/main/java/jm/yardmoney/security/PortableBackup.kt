@@ -41,7 +41,11 @@ class PortableBackup(private val app: YardMoneyApplication) {
             "holdings",
             "insurance_policies",
             "goal_items",
+            "insurance_claims",
         )
+
+    /** Tables the format gained at version 11; an older backup simply has none of them. */
+    private val tablesAddedIn11 = listOf("insurance_claims")
 
     /** Tables the format gained at version 8; an older backup simply has none of them. */
     private val tablesAddedIn8 =
@@ -66,7 +70,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         require(password.size >= 12) { "Use a backup password of at least 12 characters." }
         val root =
             app.database.withTransaction {
-                val json = JSONObject().put("version", 10)
+                val json = JSONObject().put("version", 11)
                 val images = JSONObject()
                 var used = 0L
                 tables.forEach { table ->
@@ -137,8 +141,9 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 clear.fill(0)
             }
         val version = root.getInt("version")
-        require(version in 1..10) { "Unsupported backup version." }
+        require(version in 1..11) { "Unsupported backup version." }
         val expectedTables = tables.filterNot {
+            (version < 11 && it in tablesAddedIn11) ||
             (version < 8 && it in tablesAddedIn8) ||
             (version < 7 && it == "recurring_groups") ||
             (version < 4 && it == "category_rules") ||
@@ -150,6 +155,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         ) {
             "Unexpected backup content."
         }
+        if (version < 11) tablesAddedIn11.forEach { root.put(it, JSONArray()) }
         if (version < 8) tablesAddedIn8.forEach { root.put(it, JSONArray()) }
         if (version < 7) root.put("recurring_groups", JSONArray())
         if (version < 4) root.put("category_rules", JSONArray())
@@ -221,6 +227,11 @@ class PortableBackup(private val app: YardMoneyApplication) {
                             )
                         if (version < 10 && table == "profile")
                             row.put("incomeAccountId", JSONObject.NULL)
+                        // As the database upgrade does: no month targets, rates or banker phones.
+                        if (version < 11 && table == "accounts")
+                            row.put("targetMonths", JSONObject.NULL)
+                                .put("interestRateBp", JSONObject.NULL)
+                        if (version < 11 && table == "pardna_plans") row.put("bankerPhone", "")
                         if (version < 8) {
                             if (table == "accounts") row.put("targetMinor", JSONObject.NULL)
                             if (table == "goals")
@@ -512,6 +523,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         sql.query("SELECT * FROM pardna_plans").use { c ->
             while (c.moveToNext()) {
                 require(text(c, "notes").length <= 500) { "Invalid pardna notes." }
+                require(validPhone(text(c, "bankerPhone"))) { "Invalid banker phone." }
                 PardnaMath.validate(
                     PardnaPlan(
                         number(c, "handMinor"),
@@ -586,6 +598,45 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 if (!c.isNull(1)) LocalDate.parse(c.getString(1))
             }
         }
+        sql.query("SELECT kind,targetMonths,interestRateBp FROM accounts").use { c ->
+            while (c.moveToNext()) {
+                require(
+                    c.isNull(1) ||
+                        (c.getString(0) == "EMERGENCY" &&
+                            c.getLong(1) in 1..FinanceRepository.MAX_TARGET_MONTHS.toLong())
+                ) {
+                    "Invalid emergency target."
+                }
+                require(
+                    c.isNull(2) ||
+                        (c.getString(0) in FinanceRepository.INTEREST_KINDS &&
+                            c.getLong(2) in 0..FinanceRepository.MAX_INTEREST_BP.toLong())
+                ) {
+                    "Invalid interest rate."
+                }
+            }
+        }
+        sql.query(
+                "SELECT c.status,c.amountMinor,c.filedDate,c.paidTransactionId,c.notes,a.kind,t.kind FROM insurance_claims c JOIN accounts a ON a.id=c.accountId LEFT JOIN transactions t ON t.id=c.paidTransactionId"
+            )
+            .use { c ->
+                while (c.moveToNext()) {
+                    require(c.getString(0) in ClaimStatus.all) { "Invalid claim status." }
+                    require(c.getLong(1) in 1..Money.MAX_MINOR) { "Invalid claim amount." }
+                    LocalDate.parse(c.getString(2))
+                    require(c.getString(4).length <= 500) { "Invalid claim notes." }
+                    require(c.getString(5) == "INSURANCE") { "A claim belongs to an insurance account." }
+                    // Only a paid claim points at its payout, and that payout is income. A paid
+                    // claim whose payout record was later deleted keeps its status, unlinked.
+                    require(
+                        if (c.getString(0) == ClaimStatus.PAID)
+                            c.isNull(3) || c.getString(6) == "INCOME"
+                        else c.isNull(3)
+                    ) {
+                        "Invalid claim payout."
+                    }
+                }
+            }
         sql.query("SELECT kind,targetMinor,budgetSplit FROM accounts").use { c ->
             while (c.moveToNext()) {
                 require(c.getString(0) in FinanceRepository.ACCOUNT_KINDS) {
