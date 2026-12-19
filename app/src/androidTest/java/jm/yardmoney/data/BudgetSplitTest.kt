@@ -30,7 +30,7 @@ class BudgetSplitTest {
         )
 
     @Test
-    fun newAccountsStartAsTheirKindSuggestsAndPayFollowsTheChosenAccount() = runBlocking {
+    fun newAccountsStartAsTheirKindSuggestsAndPayFollowsTheChosenAccount() = runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, YardDatabase::class.java).build()
         try {
@@ -73,7 +73,7 @@ class BudgetSplitTest {
     }
 
     @Test
-    fun upgradingKeepsTheSplitOnEverydayAccountsInTheBudget() = runBlocking {
+    fun upgradingKeepsTheSplitOnEverydayAccountsInTheBudget() = runBlocking<Unit> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val name = "budget-split-migration-" + System.nanoTime() + ".db"
