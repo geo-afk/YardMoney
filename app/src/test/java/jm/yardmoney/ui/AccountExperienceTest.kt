@@ -8,10 +8,11 @@ import org.junit.Test
 
 class AccountExperienceTest {
     @Test
-    fun everyKindHasAnExperienceWithFiveSteadySlots() {
+    fun everyKindHasAnExperienceWithSteadySlots() {
         FinanceRepository.ACCOUNT_KINDS.forEach { kind ->
             val tabs = accountExperience(kind).tabs
-            assertEquals(kind, 5, tabs.size)
+            // Savings and pardnas have less to show, so their bars are shorter; none has more than five.
+            assertEquals(kind, if (kind in setOf("SAVINGS", "PARDNA")) 4 else 5, tabs.size)
             assertEquals(kind, "Home", tabs.first().destination)
             assertEquals(kind, "More", tabs.last().destination)
             assertEquals(kind, tabs.size, tabs.map { it.label }.distinct().size)

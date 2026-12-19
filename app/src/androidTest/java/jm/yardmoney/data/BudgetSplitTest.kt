@@ -36,7 +36,9 @@ class BudgetSplitTest {
         try {
             val repo = FinanceRepository(db)
             repo.onboard(profile(repo.today), 0)
-            val first = repo.dao.readAccounts().single().account
+            // Setup makes the cash account, and a Savings account for its savings share.
+            val first = repo.dao.readAccounts().single { it.account.kind == "CASH" }.account
+            assertEquals(1, repo.dao.readAccounts().count { it.account.kind == "SAVINGS" })
             // The setup account is where pay starts, so it splits and is the income account.
             assertTrue(first.budgetSplit)
             assertEquals(first.id, repo.dao.getProfile()!!.incomeAccountId)

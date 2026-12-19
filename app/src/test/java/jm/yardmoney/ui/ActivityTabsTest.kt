@@ -57,13 +57,26 @@ class ActivityTabsTest {
         assertEquals("Throws", activityTabs("PARDNA").first().label)
         assertEquals("Repayments", activityTabs("LOAN").first().label)
         assertEquals("Coupons", activityTabs("BOND").first().label)
+        // An emergency fund only fills and is drawn on; interest shows once some is recorded.
         assertEquals(
-            listOf("Activity", "Income", "Adjustments"),
+            listOf("Top-ups", "Emergencies used"),
             activityTabs("EMERGENCY").map { it.label },
         )
         assertEquals(
-            listOf("Throws", "Payouts", "Income", "Refunds", "Expenses"),
-            activityTabs("PARDNA").map { it.label },
+            listOf("Top-ups", "Emergencies used", "Interest"),
+            activityTabs("EMERGENCY", hasInterest = true).map { it.label },
+        )
+        // A pardna takes throws and pays out a hand, nothing else.
+        assertEquals(listOf("Throws", "Payout"), activityTabs("PARDNA").map { it.label })
+        assertEquals(
+            listOf("Coupons", "Bought", "Matured or sold"),
+            activityTabs("BOND").map { it.label },
+        )
+        assertEquals("Value updates", activityTabs("INVESTMENT").last().label)
+        assertEquals(listOf("Premiums", "Claims"), activityTabs("INSURANCE").map { it.label })
+        assertEquals(
+            listOf("Premiums", "Claims", "Adjustments"),
+            activityTabs("INSURANCE", cashValue = true).map { it.label },
         )
         FinanceRepository.ACCOUNT_KINDS.forEach { kind ->
             val tabs = activityTabs(kind)

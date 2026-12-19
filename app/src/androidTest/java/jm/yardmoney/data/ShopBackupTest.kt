@@ -84,12 +84,12 @@ class ShopBackupTest {
                 } finally {
                     clear.fill(0)
                 }
-            assertEquals(10, json.getInt("version"))
+            assertEquals(11, json.getInt("version"))
             assertEquals(0, json.getJSONObject("images").length())
             json.put("version", 2)
             json.remove("recurring_groups")
             listOf("account_credit", "account_loan", "pardna_plans", "holdings",
-                "insurance_policies", "goal_items")
+                "insurance_policies", "goal_items", "insurance_claims")
                 .forEach { json.remove(it) }
             json.getJSONArray("accounts").let { rows ->
                 for (i in 0 until rows.length()) rows.getJSONObject(i).remove("targetMinor")
