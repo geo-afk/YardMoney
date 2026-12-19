@@ -1469,7 +1469,7 @@ class FinanceRepository(private val db: YardDatabase) {
         frequency: String,
         anchorDay: Int,
         secondDay: Int,
-    ) {
+    ) = db.withTransaction {
         val p = dao.getProfile() ?: error("Complete setup first.")
         val edited =
             p.copy(
