@@ -953,6 +953,11 @@ private fun MainPages(
             scope,
             model.repo.today,
             close = { form = null },
+            switchAccount = { id ->
+                selectAccount(id)
+                // The sheet stays open on the newly chosen account.
+                form = "record"
+            },
         ) { route ->
             form = null
             openPage(route)
