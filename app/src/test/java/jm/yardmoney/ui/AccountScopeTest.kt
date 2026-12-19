@@ -23,8 +23,8 @@ class AccountScopeTest {
             )
         val accounts =
             listOf(
-                AccountBalance(Account("cash", "Cash", "CASH", 0, true), 7000),
-                AccountBalance(Account("bank", "Bank", "CURRENT", 0, true), 15000),
+                AccountBalance(Account("cash", "Cash", "CASH", 0, true, budgetSplit = true), 7000),
+                AccountBalance(Account("bank", "Bank", "CURRENT", 0, true, budgetSplit = true), 15000),
                 AccountBalance(Account("saving", "Saving", "SAVINGS", 0, false), 1000),
             )
         val tx =
