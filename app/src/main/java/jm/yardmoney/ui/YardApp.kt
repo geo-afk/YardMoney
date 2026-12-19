@@ -394,6 +394,36 @@ private fun MainPages(
                         .savedValues()
                 form = "transaction"
             }
+            // One bank account's savings share into one savings account:
+            // "saveFrom:<bank>:<savings>:<amount>".
+            route.startsWith("saveFrom:") -> {
+                val (from, to, amount) =
+                    route.substringAfter(':').split(':').let {
+                        Triple(it.getOrNull(0), it.getOrNull(1), it.getOrNull(2)?.toLongOrNull())
+                    }
+                val accounts = latestData.ledger.accounts.map { it.account.id }.toSet()
+                if (from !in accounts || to !in accounts || from == to || amount == null || amount <= 0) {
+                    form = "missingRecord"
+                    return
+                }
+                payCommitId = null
+                cashOut = false
+                txFixed = true
+                txKind = "TRANSFER"
+                txAccount = from
+                txDestination = to
+                quickDraftValues =
+                    QuickAddDraft(
+                            Money.input(amount),
+                            "Move to savings",
+                            "Savings",
+                            "SAVINGS",
+                            from.orEmpty(),
+                            today.toString(),
+                        )
+                        .savedValues()
+                form = "transaction"
+            }
             route.startsWith("saveToSavings:") -> {
                 payCommitId = null
                 cashOut = false
@@ -427,11 +457,13 @@ private fun MainPages(
             route == "quickAdd" -> quickAdd = true
             route == "plan" -> tab = "Plan"
             route in setOf("Insights", "Shop", "Search") -> tab = route
-            route == "transfer" || route == "cashOut" -> {
+            route == "transfer" || route == "cashOut" || route.startsWith("cashOut:") -> {
                 payCommitId = null
                 txKind = "TRANSFER"
                 quickDraftValues = null
-                cashOut = route == "cashOut"
+                cashOut = route.startsWith("cashOut")
+                // From a cash account's home the cash comes into that account, from a bank.
+                txDestination = route.substringAfter("cashOut:", "").ifEmpty { null }
                 form =
                     if (
                         cashOut &&

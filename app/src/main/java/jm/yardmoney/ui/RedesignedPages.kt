@@ -15,7 +15,13 @@ import jm.yardmoney.core.Money
 import jm.yardmoney.data.*
 
 @Composable
-internal fun AccountTile(row: AccountBalance, modifier: Modifier = Modifier, open: () -> Unit) {
+internal fun AccountTile(
+    row: AccountBalance,
+    modifier: Modifier = Modifier,
+    /** What the figure is called; give the snapshot-aware label where the account's terms are known. */
+    balanceLabel: String = accountBalanceLabel(row.account.kind),
+    open: () -> Unit,
+) {
     val color = identityColor(accountIdentity(row.account))
     val kind = row.account.kind
     Card(
@@ -47,7 +53,7 @@ internal fun AccountTile(row: AccountBalance, modifier: Modifier = Modifier, ope
             // The figure is labelled, because what a balance means depends on the kind: a card's
             // is what is owed, a pardna's is what has been thrown in.
             Text(
-                accountBalanceLabel(kind),
+                balanceLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -261,7 +267,9 @@ internal fun AccountsPage(
                     },
                 )
             rows.forEach { row ->
-                AccountTile(row, Modifier.fillMaxWidth()) { select(row.account.id) }
+                AccountTile(row, Modifier.fillMaxWidth(), accountBalanceLabel(row.account, data)) {
+                    select(row.account.id)
+                }
                 TextButton(onClick = { open("editAccount:" + row.account.id) }) {
                     Icon(Icons.Default.Tune, null)
                     Spacer(Modifier.width(8.dp))

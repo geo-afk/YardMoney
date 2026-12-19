@@ -117,7 +117,14 @@ private fun PlanContent(
             when (tab) {
                 "Income" -> PlanIncome(data.ledger.profile!!, today, saveIncome)
                 "Recurring" -> PlanRecurring(data, today, open)
-                else -> PlanOverview(data, today, scope, open, { select("Recurring") })
+                else ->
+                    PlanOverview(
+                        data,
+                        today,
+                        scope,
+                        open,
+                        { select("Recurring") }.takeIf { "Recurring" in tabs },
+                    )
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -192,7 +199,8 @@ private fun PlanOverview(
     today: LocalDate,
     scope: String?,
     open: (String) -> Unit,
-    recurring: () -> Unit,
+    /** Opens the Recurring tab; null when this account's Plan doesn't show one. */
+    recurring: (() -> Unit)?,
 ) {
     val p = data.ledger.profile!!
     val totals = planTotals(data, today)
@@ -392,7 +400,7 @@ private fun PlanOverview(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        PlanAction("See all recurring", onClick = recurring)
+        recurring?.let { PlanAction("See all recurring", onClick = it) }
         if (LocalDate.parse(p.nextPayday) <= today)
             PlanAction("Start a new pay period", true) { open("payday") }
     }

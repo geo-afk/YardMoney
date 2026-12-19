@@ -137,8 +137,10 @@ internal data class PardnaPayout(val amountMinor: Long, val handsWaiting: Int, v
 
 /**
  * What is ready to come out of the pardna [row] on [today]: each hand that has come round but has
- * not been moved out yet, or, once the last round is past, whatever the pardna still holds. A hand
- * counts as moved when money has left the pardna by transfer, so nothing new needs storing.
+ * not been moved out yet, or, once the last round is past, whatever the pardna still holds. Hands
+ * moved out are counted by money, not by records: everything transferred out of the pardna, divided
+ * by one hand's pool and rounded down. So one transfer for two hands counts as two, and a part
+ * payment counts as none until the rest follows. Nothing new needs storing.
  */
 internal fun pardnaPayout(data: FinanceSnapshot, row: AccountBalance, today: LocalDate): PardnaPayout? {
     val id = row.account.id
@@ -148,16 +150,20 @@ internal fun pardnaPayout(data: FinanceSnapshot, row: AccountBalance, today: Loc
         } ?: return null
     val progress = PardnaMath.progress(plan, today)
     val transfers = data.ledger.transactions.filter { it.kind == "TRANSFER" }.map { it.id }.toSet()
-    val movedOut =
-        data.accountEntries.count {
-            it.accountId == id && it.transactionId in transfers && it.signedMinor < 0
-        }
-    val waiting = (progress.drawsDue - movedOut).coerceAtLeast(0)
+    val movedOutMinor =
+        Money.sum(
+            data.accountEntries
+                .filter { it.accountId == id && it.transactionId in transfers && it.signedMinor < 0 }
+                .map { -it.signedMinor }
+        )
+    val hand = PardnaMath.drawMinor(plan)
+    val handsMoved = (movedOutMinor / hand).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val waiting = (progress.drawsDue - handsMoved).coerceAtLeast(0)
     val held = row.balanceMinor
     return when {
         held <= 0 -> null
         waiting > 0 ->
-            PardnaPayout(minOf(held, Math.multiplyExact(PardnaMath.drawMinor(plan), waiting.toLong())), waiting, progress.complete)
+            PardnaPayout(minOf(held, Math.multiplyExact(hand, waiting.toLong())), waiting, progress.complete)
         progress.complete -> PardnaPayout(held, 0, true)
         else -> null
     }

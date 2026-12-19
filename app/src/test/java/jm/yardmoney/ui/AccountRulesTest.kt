@@ -145,20 +145,54 @@ class AccountRulesTest {
         assertEquals(1, waiting.handsWaiting)
         assertEquals(400_000, waiting.amountMinor)
         assertTrue(waiting.finished)
-        // Once the hand has left the pardna by transfer, nothing more is waiting.
-        val moved =
-            snapshot(
-                listOf(AccountBalance(pardnaAccount, 0), AccountBalance(cash, 0)),
-                listOf(tx("hand", "TRANSFER", 400_000)),
-                listOf(
-                    AccountEntry("1", "hand", "pardna", -400_000),
-                    AccountEntry("2", "hand", "cash", 400_000),
-                ),
-                types = types,
-            )
-        assertNull(pardnaPayout(moved, AccountBalance(pardnaAccount, 0), today))
         // Before the hand's round, there is nothing to prompt about.
         assertNull(pardnaPayout(snapshot(listOf(holding), types = types), holding, LocalDate.of(2026, 9, 3)))
+    }
+
+    /** The pardna on 10 September: hand due on the 8th, two rounds still to go, money still in it. */
+    private fun midCycle(vararg outMinor: Long, types: AccountTypeState): Pair<FinanceSnapshot, AccountBalance> {
+        val held = AccountBalance(pardnaAccount, 150_000)
+        val rows = outMinor.mapIndexed { i, amount -> tx("out$i", "TRANSFER", amount, "2026-09-09") }
+        val entries =
+            outMinor.flatMapIndexed { i, amount ->
+                listOf(
+                    AccountEntry("p$i", "out$i", "pardna", -amount),
+                    AccountEntry("c$i", "out$i", "cash", amount),
+                )
+            }
+        return snapshot(listOf(held, AccountBalance(cash, 0)), rows, entries, types = types) to held
+    }
+
+    @Test
+    fun handsMovedOutAreCountedByTheMoneyThatLeft() {
+        val types = AccountTypeState(pardnas = listOf(pardnaPlan()))
+        val tenth = LocalDate.of(2026, 9, 10)
+        // Nothing moved yet: the hand is waiting, and the cycle is not over.
+        val (none, row) = midCycle(types = types)
+        val waiting = pardnaPayout(none, row, tenth)!!
+        assertEquals(1, waiting.handsWaiting)
+        assertFalse(waiting.finished)
+        // The whole hand moved out: nothing more to ask about, with money still in the pardna.
+        val (moved, movedRow) = midCycle(400_000, types = types)
+        assertNull(pardnaPayout(moved, movedRow, tenth))
+        // A part payment, or an unrelated small transfer, does not count as the hand.
+        val (part, partRow) = midCycle(100_000, types = types)
+        assertEquals(1, pardnaPayout(part, partRow, tenth)!!.handsWaiting)
+        // Two part payments that add up to the hand do.
+        val (both, bothRow) = midCycle(150_000, 250_000, types = types)
+        assertNull(pardnaPayout(both, bothRow, tenth))
+    }
+
+    @Test
+    fun oneTransferForTwoHandsCountsAsBoth() {
+        val types = AccountTypeState(pardnas = listOf(pardnaPlan("1,2").copy(handsHeld = 2)))
+        val tenth = LocalDate.of(2026, 9, 10)
+        val (none, row) = midCycle(types = types)
+        assertEquals(2, pardnaPayout(none, row, tenth)!!.handsWaiting)
+        val (one, oneRow) = midCycle(400_000, types = types)
+        assertEquals(1, pardnaPayout(one, oneRow, tenth)!!.handsWaiting)
+        val (two, twoRow) = midCycle(800_000, types = types)
+        assertNull(pardnaPayout(two, twoRow, tenth))
     }
 
     @Test
@@ -303,7 +337,10 @@ class AccountRulesTest {
             )
         assertEquals("Cover", accountBalanceLabel(policy, withPolicy("MOTOR")))
         assertEquals("Cash value", accountBalanceLabel(policy, withPolicy("WHOLE_LIFE")))
-        assertEquals("Cash value", accountBalanceLabel(policy, snapshot(listOf(AccountBalance(policy, 0)))))
+        // No policy yet: nothing is known to build cash value, so it is cover.
+        assertEquals("Cover", accountBalanceLabel(policy, snapshot(listOf(AccountBalance(policy, 0)))))
+        // Other kinds keep their own label.
+        assertEquals("Owed on the card", accountBalanceLabel(Account("c", "Card", "CREDIT_CARD", 0, false), withPolicy("MOTOR")))
     }
 
     @Test

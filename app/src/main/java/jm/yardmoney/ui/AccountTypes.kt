@@ -78,15 +78,15 @@ internal fun isLiabilityKind(kind: String) = kind in FinanceRepository.LIABILITY
 
 /**
  * What to call [account]'s balance once its terms are known: an insurance account holds a cash
- * value only when one of its policies builds one (whole life, endowment); otherwise it is cover.
+ * value only when one of its policies builds one (whole life, endowment); otherwise, with no
+ * policies added yet included, it is cover.
  */
-internal fun accountBalanceLabel(account: Account, data: FinanceSnapshot): String {
-    if (account.kind == "INSURANCE") {
-        val types = data.accountTypes.policies(account.id).map { it.policyType }
-        if (types.isNotEmpty() && types.none(PolicyTypes::buildsCashValue)) return "Cover"
-    }
-    return accountBalanceLabel(account.kind)
-}
+internal fun accountBalanceLabel(account: Account, data: FinanceSnapshot): String =
+    if (account.kind == "INSURANCE")
+        if (data.accountTypes.policies(account.id).any { PolicyTypes.buildsCashValue(it.policyType) })
+            "Cash value"
+        else "Cover"
+    else accountBalanceLabel(account.kind)
 
 /** What to call this account's balance, given what its kind means. */
 internal fun accountBalanceLabel(kind: String) =

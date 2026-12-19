@@ -409,7 +409,7 @@ internal fun accountActions(
                 AccountAction("Purchase", Icons.Default.ShoppingCart, "record:EXPENSE"),
                 AccountAction("Pay a bill", Icons.Default.Receipt, payBillRoute(all, id)),
                 AccountAction("Add cash", Icons.Default.AddCard, "addCash"),
-                AccountAction("Cash out", Icons.Default.LocalAtm, "cashOut"),
+                AccountAction("Cash out", Icons.Default.LocalAtm, "cashOut:$id"),
                 AccountAction("Statement", Icons.Default.Description, "cashStatement:$id"),
             )
         AccountFamily.EVERYDAY -> listOf(statement)
@@ -497,21 +497,25 @@ private fun LinkedSavingsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        // Each bank account's share moves on its own, from that account into this one.
         linked.rows.forEach { bank ->
             LinkedLine(
                 bank.account.account.name,
                 bank.waitingMinor,
                 "${Money.format(bank.shareMinor)} share · ${Money.format(bank.movedMinor)} moved",
             )
+            if (bank.waitingMinor > 0)
+                TextButton(
+                    onClick = {
+                        open(
+                            "saveFrom:${bank.account.account.id}:${row.account.id}:${bank.waitingMinor}"
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Move ${Money.format(bank.waitingMinor)} from ${bank.account.account.name}")
+                }
         }
-        val waiting = Money.sum(linked.rows.map { it.waitingMinor })
-        if (waiting > 0)
-            TextButton(
-                onClick = { open("saveToSavings:$waiting") },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Move ${Money.format(waiting)} here")
-            }
     }
 }
 

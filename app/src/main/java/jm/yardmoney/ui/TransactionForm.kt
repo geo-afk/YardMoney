@@ -65,8 +65,13 @@ internal fun TransactionForm(
     }
     var account by rememberSaveable {
         mutableStateOf(
+            // Cash out draws on a bank account or wallet, never a loan or a pardna, when there is one.
             (if (cashOut)
-                data.ledger.accounts.firstOrNull { it.account.kind != "CASH" }?.account?.id
+                (data.ledger.accounts.firstOrNull {
+                        it.account.kind != "CASH" && canFundBudget(it.account.kind)
+                    } ?: data.ledger.accounts.firstOrNull { it.account.kind != "CASH" })
+                    ?.account
+                    ?.id
             else null)
                 ?: initialDraft?.accountId?.takeIf { it.isNotEmpty() }
                 ?: (commitment?.accountId ?: initialAccountId)?.takeIf { id ->
