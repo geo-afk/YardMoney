@@ -161,6 +161,23 @@ internal fun TransactionForm(
     var categoryChosen by rememberSaveable {
         mutableStateOf(!initialDraft?.category.isNullOrBlank())
     }
+    // An account picked by hand, or fixed by where the form was opened from, is left alone.
+    var accountChosen by rememberSaveable {
+        mutableStateOf(
+            cashOut || initialDraft != null || commitment != null || initialAccountId != null
+        )
+    }
+    // Switching to income moves an untouched form to the account pay is set to land in.
+    LaunchedEffect(kind) {
+        val income = data.ledger.profile?.incomeAccountId
+        if (
+            kind == "INCOME" &&
+                !accountChosen &&
+                income != null &&
+                data.ledger.accounts.any { it.account.id == income }
+        )
+            account = income
+    }
     val snack = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
     LaunchedEffect(description, account, rules, kind) {
@@ -320,6 +337,7 @@ internal fun TransactionForm(
                 accountOptions,
             ) {
                 account = it
+                accountChosen = true
                 if (destination == it)
                     destination = accounts.keys.firstOrNull { id -> id != it } ?: ""
             }
