@@ -1,7 +1,6 @@
 package jm.yardmoney.ui
 
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,7 +11,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import java.time.LocalDate
 import jm.yardmoney.data.*
 import org.junit.*
@@ -87,22 +85,19 @@ class RecordRedesignUiTest {
         prefs.edit().putString("theme", mode).putBoolean("dynamic", false).commit()
     }
 
+    private fun shell(command: String) =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+        }
+
+    /**
+     * Saves the screen where it outlives the test app: Gradle removes the test host (and its own
+     * files) after the run, so the capture goes to the shell's folder for `adb pull`.
+     */
     private fun screenshot(name: String) {
         compose.waitForIdle()
-        val dir =
-            File(
-                    InstrumentationRegistry.getInstrumentation()
-                        .targetContext
-                        .getExternalFilesDir(null),
-                    "ui-redesign",
-                )
-                .apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use {
-            InstrumentationRegistry.getInstrumentation()
-                .uiAutomation
-                .takeScreenshot()
-                .compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
+        shell("mkdir -p /data/local/tmp/yardmoney-ui-redesign")
+        shell("screencap -p /data/local/tmp/yardmoney-ui-redesign/$name.png")
     }
 
     private fun showSheet(scope: String?, opened: (String) -> Unit = {}, switched: (String?) -> Unit = {}) {
@@ -223,9 +218,11 @@ class RecordRedesignUiTest {
             compose.onNodeWithTag("bucket WANTS").performClick()
             compose.runOnIdle { assertEquals("WANTS", bucket) }
             compose.onNodeWithText("Yesterday").performScrollTo().performClick()
-            compose.runOnIdle { assertEquals(today.minusDays(1).toString(), date) }
+            // The chips count from the real day, as the form does.
+            val now = jamaicaToday()
+            compose.runOnIdle { assertEquals(now.minusDays(1).toString(), date) }
             compose.onNodeWithText("Today").performClick()
-            compose.runOnIdle { assertEquals(today.toString(), date) }
+            compose.runOnIdle { assertEquals(now.toString(), date) }
             compose.onNode(hasText("Current account J$", substring = true)).assertExists()
             screenshot("expense-form-Light")
             compose.runOnIdle { theme("Dark") }
@@ -271,3 +268,4 @@ class RecordRedesignUiTest {
         }
     }
 }
+

@@ -90,7 +90,12 @@ class HomeDashboardUiTest {
                 compose.onNodeWithText(label).performClick()
                 assertEquals(expected, route)
             }
-        compose.onNodeWithText("Dining · J$220").performScrollTo().performClick()
+        // Spend-again chips sit below the digest now, in a row of their own.
+        compose.onNodeWithText("Spend again").performScrollTo()
+        compose
+            .onNodeWithText("Dining · J$220")
+            .performScrollTo()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         assertEquals("repeat:dining", route)
         compose.onNodeWithText("Budget").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()

@@ -427,7 +427,8 @@ internal fun DashboardPage(
                         }
                     })
                 else emptyList()
-        val perRow = if (LocalDensity.current.fontScale > 1.3f) 3 else actions.size.coerceAtMost(6)
+        // One row of five; a sixth (statements) or large text makes two even rows of three.
+        val perRow = if (LocalDensity.current.fontScale > 1.3f || actions.size > 5) 3 else actions.size
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.chunked(perRow).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

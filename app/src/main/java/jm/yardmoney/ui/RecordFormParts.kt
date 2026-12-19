@@ -303,7 +303,9 @@ internal fun afterThisLine(
         if (profile == null) return null
         val usage = runCatching { budgetUsage(data, today) }.getOrNull() ?: return null
         val i = budgetGroups.indexOf(bucket).takeIf { it >= 0 } ?: return null
-        return "${groupLabel(bucket)} ${Money.format(usage.allocation[i] - usage.used[i] - delta)} left"
+        val left = usage.allocation[i] - usage.used[i] - delta
+        return if (left >= 0) "${groupLabel(bucket)} ${Money.format(left)} left"
+        else "${groupLabel(bucket)} ${Money.format(-left)} over"
     }
     return when (kind) {
         "EXPENSE" ->
