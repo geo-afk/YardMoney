@@ -70,7 +70,7 @@ internal fun GoalDetailEditor(
                 "",
                 "Not linked",
                 "Track the goal without naming an account",
-                MoneyIdentity(Icons.Default.Savings, 0xFF00865A),
+                MoneyIdentity(Icons.Default.LinkOff, 0xFF00865A),
             )
         ) +
             data.ledger.accounts

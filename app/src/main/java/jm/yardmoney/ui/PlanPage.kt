@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import jm.yardmoney.appearancePrefs
 import jm.yardmoney.core.*
 import jm.yardmoney.data.*
 import jm.yardmoney.ui.charts.ChartMath
@@ -70,11 +71,19 @@ private fun PlanContent(
     initialTab: String = "Overview",
     saveIncome: (Long, String, Long?) -> Unit = { _, _, _ -> },
 ) {
-    var tab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
-    val tabs = listOf("Overview", "Income", "Recurring")
+    var chosenTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cashRecurring =
+        remember { context.appearancePrefs().getBoolean(jm.yardmoney.Prefs.CASH_RECURRING, false) }
+    val tabs = remember(data, scope, cashRecurring) { planTabs(data, scope, cashRecurring) }
+    // A tab this account doesn't show, such as Recurring on cash, falls back to Overview.
+    val tab = chosenTab.takeIf { it in tabs } ?: tabs.first()
+    fun select(label: String) {
+        chosenTab = label
+    }
     Page {
         // The same sideways swipe as Activity, moving through Plan's own sections.
-        SectionSwipe(tabs, tab, { tab = it }) {
+        SectionSwipe(tabs, tab, ::select) {
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -83,7 +92,7 @@ private fun PlanContent(
             ) {
                 tabs.forEach { label ->
                     Surface(
-                        onClick = { tab = label },
+                        onClick = { select(label) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         color =
@@ -108,7 +117,14 @@ private fun PlanContent(
             when (tab) {
                 "Income" -> PlanIncome(data.ledger.profile!!, today, saveIncome)
                 "Recurring" -> PlanRecurring(data, today, open)
-                else -> PlanOverview(data, today, scope, open, { tab = "Recurring" })
+                else ->
+                    PlanOverview(
+                        data,
+                        today,
+                        scope,
+                        open,
+                        { select("Recurring") }.takeIf { "Recurring" in tabs },
+                    )
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -183,7 +199,8 @@ private fun PlanOverview(
     today: LocalDate,
     scope: String?,
     open: (String) -> Unit,
-    recurring: () -> Unit,
+    /** Opens the Recurring tab; null when this account's Plan doesn't show one. */
+    recurring: (() -> Unit)?,
 ) {
     val p = data.ledger.profile!!
     val totals = planTotals(data, today)
@@ -383,7 +400,7 @@ private fun PlanOverview(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        PlanAction("See all recurring", onClick = recurring)
+        recurring?.let { PlanAction("See all recurring", onClick = it) }
         if (LocalDate.parse(p.nextPayday) <= today)
             PlanAction("Start a new pay period", true) { open("payday") }
     }

@@ -2,6 +2,7 @@ package jm.yardmoney.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -105,7 +106,7 @@ internal fun QuickAddContent(
                     Triple(QuickAddAction.PASTE, "Paste alert text", Icons.Default.ContentPaste),
                     Triple(QuickAddAction.INCOME, "Income", Icons.Default.SouthWest),
                     Triple(QuickAddAction.TRANSFER, "Transfer", Icons.Default.SwapHoriz),
-                    Triple(QuickAddAction.SCAN, "Scan receipt", Icons.Default.DocumentScanner),
+                    Triple(QuickAddAction.SCAN, "Scan receipt", Icons.AutoMirrored.Filled.ReceiptLong),
                 )
                 .forEach { (route, label, icon) ->
                     OutlinedButton(onClick = { onAction(route) }, enabled = !busy) {

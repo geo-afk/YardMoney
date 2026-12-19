@@ -41,6 +41,8 @@ data class FinanceSnapshot(
     val categoryRules: List<CategoryRule> = emptyList(),
     val imports: ImportState = ImportState(emptyList(), emptyList()),
     val accountTypes: AccountTypeState = AccountTypeState(),
+    /** Which record paid which bill occurrence, so a premium paid from a bank shows on its policy. */
+    val settlements: List<Settlement> = emptyList(),
 )
 
 data class TransactionInput(

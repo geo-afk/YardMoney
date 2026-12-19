@@ -67,17 +67,58 @@ internal fun recordChoices(
     val fixBalance =
         RecordChoice(
             "Fix balance",
-            "Match what the bank says",
-            Icons.Default.Tune,
+            if (kind == "CASH") "Match what you count" else "Match what the bank says",
+            Icons.Default.Balance,
             "record:ADJUSTMENT",
+            fixes,
+        )
+    val refund =
+        RecordChoice(
+            "Refund",
+            "Money back on a purchase",
+            Icons.AutoMirrored.Filled.Undo,
+            "record:REFUND",
             fixes,
         )
     val nextPayment =
         row?.let { accountScheduleRows(data, it.account.id, 1).firstOrNull() }
             ?.let { "pay:${it.commitment.id}" }
     return when (kind?.let(::accountFamily) ?: AccountFamily.EVERYDAY) {
-        AccountFamily.EVERYDAY,
+        // Cash takes in money two ways (see Add cash) and only counts pay as Income when pay is set
+        // to land in it.
         AccountFamily.CASH ->
+            listOfNotNull(
+                RecordChoice("Expense", "Money spent", Icons.Default.NorthEast, "record:EXPENSE"),
+                RecordChoice(
+                    "Pay a bill",
+                    "The next bill due from this cash",
+                    Icons.Default.Receipt,
+                    payBillRoute(data, id),
+                ),
+                RecordChoice(
+                    "Add cash",
+                    "From your bank, or cash you were given",
+                    Icons.Default.AddCard,
+                    "addCash",
+                ),
+                RecordChoice(
+                        "Income",
+                        "Pay that lands in this cash",
+                        Icons.Default.SouthWest,
+                        "record:INCOME",
+                    )
+                    .takeIf { data.ledger.profile?.incomeAccountId == id },
+                RecordChoice(
+                    "Move money",
+                    "Between your accounts",
+                    Icons.Default.SwapHoriz,
+                    "record:TRANSFER",
+                ),
+                receipt,
+                refund,
+                fixBalance,
+            )
+        AccountFamily.EVERYDAY ->
             listOf(
                 RecordChoice("Expense", "Money spent", Icons.Default.NorthEast, "record:EXPENSE"),
                 RecordChoice(
@@ -92,16 +133,10 @@ internal fun recordChoices(
                     Icons.Default.SwapHoriz,
                     "record:TRANSFER",
                 ),
-                RecordChoice("Cash out", "ATM or cash back", Icons.Default.Payments, "cashOut"),
+                RecordChoice("Cash out", "ATM or cash back", Icons.Default.LocalAtm, "cashOut"),
                 receipt,
                 statement,
-                RecordChoice(
-                    "Refund",
-                    "Money back on a purchase",
-                    Icons.AutoMirrored.Filled.Undo,
-                    "record:REFUND",
-                    fixes,
-                ),
+                refund,
                 fixBalance,
             )
         AccountFamily.CARD ->
@@ -109,7 +144,7 @@ internal fun recordChoices(
                 RecordChoice(
                     "Card purchase",
                     "Spending on the card",
-                    Icons.Default.Add,
+                    Icons.Default.ShoppingCart,
                     "record:EXPENSE",
                 ),
                 RecordChoice(
@@ -129,7 +164,7 @@ internal fun recordChoices(
                     "Interest or fee",
                     "Charged by the bank",
                     Icons.Default.Percent,
-                    "record:EXPENSE",
+                    "record:EXPENSE:Interest and fees",
                 ),
                 receipt,
                 statement,
@@ -162,16 +197,36 @@ internal fun recordChoices(
                 RecordChoice(
                     "Throw",
                     "This round's hand money",
-                    Icons.Default.Payments,
+                    Icons.Default.MoveToInbox,
                     nextPayment ?: "record:DEPOSIT",
                 ),
                 RecordChoice(
                         "Draw my hand",
                         "The pool comes to you",
-                        Icons.Default.Groups,
+                        Icons.Default.Redeem,
                         "pardnaDraw:$id",
                     )
                     .takeIf { drawsDue > 0 },
+                RecordChoice(
+                    "Income",
+                    "Money paid into the pardna",
+                    Icons.Default.SouthWest,
+                    "record:INCOME",
+                ),
+                RecordChoice(
+                    "Refund",
+                    "Money the banker gave back",
+                    Icons.AutoMirrored.Filled.Undo,
+                    "record:REFUND",
+                    fixes,
+                ),
+                RecordChoice(
+                    "Expense",
+                    "A fee or cost taken from the pardna",
+                    Icons.Default.NorthEast,
+                    "record:EXPENSE",
+                    fixes,
+                ),
                 fixBalance,
             )
         }
@@ -187,7 +242,7 @@ internal fun recordChoices(
                 RecordChoice(
                     "Take money out",
                     "Back to everyday money",
-                    Icons.Default.SwapHoriz,
+                    Icons.Default.NorthEast,
                     "record:TRANSFER",
                 ),
                 RecordChoice(
@@ -201,7 +256,7 @@ internal fun recordChoices(
             )
         AccountFamily.INVESTMENT ->
             listOf(
-                RecordChoice("Contribute", "Money put in", Icons.Default.Savings, "record:DEPOSIT"),
+                RecordChoice("Contribute", "Money put in", Icons.Default.AddChart, "record:DEPOSIT"),
                 RecordChoice(
                     "Dividend",
                     "Paid out to you",
@@ -237,7 +292,7 @@ internal fun recordChoices(
                 RecordChoice(
                     "Pay premium",
                     "Keeps the cover going",
-                    Icons.Default.Payments,
+                    Icons.Default.VerifiedUser,
                     nextPayment ?: "record:EXPENSE",
                 ),
                 RecordChoice(

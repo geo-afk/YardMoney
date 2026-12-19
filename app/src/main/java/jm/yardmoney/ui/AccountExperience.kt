@@ -122,7 +122,8 @@ private fun everyday(family: AccountFamily) =
 private val experiences: Map<AccountFamily, AccountExperience> =
     mapOf(
         AccountFamily.EVERYDAY to everyday(AccountFamily.EVERYDAY),
-        // For now cash keeps everything a bank account has; its own home and Plan come next.
+        // Cash keeps a bank account's bar and tools, with a home of its own (Purchase, Pay a bill,
+        // Add cash, Cash out, Statement) and a Plan that shows only what cash needs; see planTabs.
         AccountFamily.CASH to everyday(AccountFamily.CASH),
         AccountFamily.SAVINGS to
             experience(
@@ -130,9 +131,9 @@ private val experiences: Map<AccountFamily, AccountExperience> =
                 BudgetRole.RECEIVES_SAVINGS,
                 setOf(AccountFeature.GOALS, AccountFeature.STATEMENTS),
                 ExperienceTab("Activity", "Activity"),
+                // One Goals page holds every goal, the things being saved up to buy included.
                 ExperienceTab("Goals", "Goals"),
-                ExperienceTab("Saving for", "SavingFor"),
-                listOf("Insights", "Search", "Accounts"),
+                ExperienceTab("Insights", "Insights"),
             ),
         AccountFamily.EMERGENCY to
             experience(
@@ -220,9 +221,15 @@ internal fun accountSupports(kind: String, feature: AccountFeature) =
 /** Kinds that may fund the 50/30/20 split; only these can be switched into the budget. */
 internal fun canFundBudget(kind: String) = accountExperience(kind).budgetRole == BudgetRole.FUNDS
 
-/** Everyday money, cash included: these keep the person's own bar and the main Home. */
+/** Everyday money, cash included: these keep the person's own bar. */
 internal fun AccountFamily.isEveryday() =
     this == AccountFamily.EVERYDAY || this == AccountFamily.CASH
+
+/**
+ * Whether choosing an account of [kind] opens that account's own home rather than the main one.
+ * Bank accounts and wallets share the main Home; cash and every other kind have their own.
+ */
+internal fun hasAccountHome(kind: String) = accountFamily(kind) != AccountFamily.EVERYDAY
 
 /**
  * The bar for the chosen account: its page names, in order, and the on-screen names that differ.

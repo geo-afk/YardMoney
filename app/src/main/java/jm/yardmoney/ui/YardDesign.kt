@@ -72,7 +72,7 @@ internal fun categoryIdentity(name: String): MoneyIdentity {
             "clothing" in text -> Icons.Default.Checkroom
             listOf("salary", "income", "freelance").any { it in text } -> Icons.Default.Work
             listOf("saving", "goal", "emergency").any { it in text } -> Icons.Default.Savings
-            listOf("bill", "phone", "internet").any { it in text } -> Icons.Default.Event
+            listOf("bill", "phone", "internet").any { it in text } -> Icons.Default.Receipt
             "transfer" in text -> Icons.Default.SwapHoriz
             "refund" in text -> Icons.AutoMirrored.Filled.Undo
             else -> Icons.Default.Category

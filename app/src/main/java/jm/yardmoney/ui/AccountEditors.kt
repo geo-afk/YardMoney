@@ -12,6 +12,7 @@ import jm.yardmoney.core.Money
 import jm.yardmoney.core.PayFrequency
 import jm.yardmoney.data.AccountBalance
 import jm.yardmoney.data.FinanceRepository
+import jm.yardmoney.data.FinanceSnapshot
 import jm.yardmoney.data.Profile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +34,8 @@ internal fun AccountEditor(
     busy: Boolean,
     close: () -> Unit,
     openRoute: (String) -> Unit = {},
+    /** The whole snapshot, so the balance is named from the account's own terms. */
+    data: FinanceSnapshot? = null,
     delete: () -> Unit,
 ) {
     val account = row.account
@@ -91,7 +94,10 @@ internal fun AccountEditor(
         dirty = dirty,
         keyValue = account.id,
     ) {
-        MoneyEntrySection(accountBalanceLabel(kind)) {
+        MoneyEntrySection(
+            if (data != null && kind == account.kind) accountBalanceLabel(account, data)
+            else accountBalanceLabel(kind)
+        ) {
             Text(
                 Money.format(accountDisplayMinor(kind, balancePreview ?: row.balanceMinor)),
                 style = MaterialTheme.typography.headlineMedium,

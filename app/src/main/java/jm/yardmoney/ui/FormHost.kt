@@ -184,7 +184,7 @@ internal fun MainForms(
                 val row = data.ledger.accounts.firstOrNull { it.account.id == id }
                 if (row == null) MissingRecordNotice(close)
                 else
-                    AccountEditor(model, row, busy, close, setForm) {
+                    AccountEditor(model, row, busy, close, setForm, data) {
                         setForm("deleteAccount:$id")
                     }
             }

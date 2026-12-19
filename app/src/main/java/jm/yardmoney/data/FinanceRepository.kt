@@ -102,6 +102,7 @@ class FinanceRepository(private val db: YardDatabase) {
                         dao.readReceiptItems(),
                         templates = dao.allTemplates(),
                         recurringGroups = dao.recurringGroups(),
+                        settlements = dao.readSettlements(),
                     )
                 }
             }
