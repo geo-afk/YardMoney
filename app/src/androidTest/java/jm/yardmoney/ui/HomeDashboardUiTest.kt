@@ -86,7 +86,7 @@ class HomeDashboardUiTest {
             }
         compose.onNodeWithText("Dining · J$220").performScrollTo().performClick()
         assertEquals("repeat:dining", route)
-        compose.onNodeWithText("Where it stands").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Budget").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()
         screenshot("home-budget-bills")
         compose.onNodeWithText("Part paid").performScrollTo().performClick()
@@ -103,7 +103,7 @@ class HomeDashboardUiTest {
     fun smallPhoneAtDoubleTextSizeKeepsSectionsAndActionsReachable() {
         show(fontScale = 2f, width = 320)
         compose.onNodeWithText("Transfer").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("Where it stands").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Budget").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Savings", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         screenshot("home-large-text-budget")
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()
@@ -144,7 +144,7 @@ class HomeDashboardUiTest {
         compose.onNodeWithText("Add your first bill").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Set a goal").performScrollTo().assertIsDisplayed()
         compose
-            .onNodeWithText("No records today. Add an expense to get started.")
+            .onNodeWithText("No records yet. Add an expense to get started.")
             .performScrollTo()
             .assertIsDisplayed()
     }

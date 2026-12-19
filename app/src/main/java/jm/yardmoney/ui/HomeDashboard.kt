@@ -2,6 +2,7 @@ package jm.yardmoney.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -231,11 +233,16 @@ internal fun DashboardPage(
     open: (String) -> Unit,
 ) {
     val profile = requireNotNull(data.ledger.profile)
+    val tokens = yardColors()
     val safe = remember(data, today) { safe(data, today) }
     val usage = remember(data, today) { budgetUsage(data, today) }
     val todays =
         remember(data.ledger.transactions, today) {
             data.ledger.transactions.filter { it.date == today.toString() }
+        }
+    val latest =
+        remember(data.ledger.transactions) {
+            data.ledger.transactions.sortedByDescending { it.date }.take(3)
         }
     val recentExpenses =
         remember(data.ledger.transactions) {
@@ -245,7 +252,7 @@ internal fun DashboardPage(
                 .distinctBy { it.category }
                 .take(6)
         }
-    val upcoming =
+    val openBills =
         remember(data.ledger.commitments, data.templates) {
             reservationGroups(
                     data.ledger.commitments.filter {
@@ -254,9 +261,17 @@ internal fun DashboardPage(
                 )
                 .map { it.primary }
                 .filter { it.remainingMinor > 0 }
-                .take(3)
         }
+    val upcoming = openBills.take(2)
+    val dueThisWeek =
+        openBills.count { row ->
+            row.commitment.dueDate
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?.let { !it.isAfter(today.plusDays(7)) } == true
+        }
+    val spentToday = Money.sum(todays.filter { it.kind == "EXPENSE" }.map { it.amountMinor })
     Page {
+        // 1. The one number first.
         Card(
             Modifier.fillMaxWidth().clickable(onClickLabel = "How safe to spend is worked out") {
                 open("safeExplanation")
@@ -264,16 +279,15 @@ internal fun DashboardPage(
             shape = MaterialTheme.shapes.extraLarge,
             colors =
                 CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
         ) {
-            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Safe to spend today", style = MaterialTheme.typography.titleMedium)
                 Text(
                     Money.format(safe.dailyMinor ?: 0),
                     style = MaterialTheme.typography.displaySmall,
-                    fontFamily = PlanDisplayFont,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -283,12 +297,27 @@ internal fun DashboardPage(
                         safe.safeMinor < 0 ->
                             "Your commitments exceed available money. Review your plan."
                         else ->
-                            "${Money.format(safe.safeMinor)} available ÷ ${safe.days} days. Today's spending is already included."
+                            "${Money.format(safe.safeMinor)} free until payday · tap for how"
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Spacer(Modifier.height(2.dp))
-                // Each date keeps its own half, so at large text they wrap instead of colliding.
+                val periodDays =
+                    ChronoUnit.DAYS.between(
+                        LocalDate.parse(profile.periodStart),
+                        LocalDate.parse(profile.nextPayday),
+                    )
+                val elapsed = ChronoUnit.DAYS.between(LocalDate.parse(profile.periodStart), today)
+                LinearProgressIndicator(
+                    progress = {
+                        if (periodDays > 0) (elapsed.toFloat() / periodDays).coerceIn(0f, 1f)
+                        else 1f
+                    },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         homeDate(profile.periodStart),
@@ -302,30 +331,51 @@ internal fun DashboardPage(
                         textAlign = TextAlign.End,
                     )
                 }
-                val periodDays =
-                    ChronoUnit.DAYS.between(
-                        LocalDate.parse(profile.periodStart),
-                        LocalDate.parse(profile.nextPayday),
-                    )
-                val elapsed = ChronoUnit.DAYS.between(LocalDate.parse(profile.periodStart), today)
-                LinearProgressIndicator(
-                    progress = {
-                        if (periodDays > 0) (elapsed.toFloat() / periodDays).coerceIn(0f, 1f)
-                        else 1f
-                    },
-                    modifier = Modifier.fillMaxWidth().height(10.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = .24f),
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                )
-                Text(
-                    if (safe.days > 0) "${safe.days} days to go" else "Ready for a new period",
-                    style = MaterialTheme.typography.labelMedium,
-                )
             }
         }
-        // Four across normally; two by two at large text, so no label breaks mid-word.
+        // 2. Three facts at a glance, each a tap from its detail.
+        val days = ChronoUnit.DAYS.between(today, LocalDate.parse(profile.nextPayday))
+        val facts: List<@Composable (Modifier) -> Unit> =
+            listOf(
+                { m ->
+                    HomeStat("Spent today", Money.format(spentToday), m) { open("activity") }
+                },
+                { m ->
+                    HomeStat(
+                        "Payday",
+                        when {
+                            days <= 0 -> "Today"
+                            days == 1L -> "Tomorrow"
+                            else -> "In $days days"
+                        },
+                        m,
+                    ) {
+                        open("plan")
+                    }
+                },
+                { m ->
+                    HomeStat(
+                        "Bills due",
+                        if (dueThisWeek == 0) "None this week" else "$dueThisWeek this week",
+                        m,
+                        valueColor = if (dueThisWeek > 0) tokens.warning else null,
+                    ) {
+                        open("tab:Plan")
+                    }
+                },
+            )
+        if (LocalDensity.current.fontScale > 1.4f)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                facts.forEach { it(Modifier.fillMaxWidth()) }
+            }
+        else
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                facts.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
+            }
+        // Ways to record, kept to one row.
         val actions: List<@Composable (Modifier) -> Unit> =
             listOf<@Composable (Modifier) -> Unit>(
                 { m ->
@@ -339,22 +389,27 @@ internal fun DashboardPage(
                     }
                 },
                 { m ->
-                    HomeAction("Expense", Icons.Default.NorthEast, MaterialTheme.colorScheme.primary, m) {
+                    HomeAction("Expense", Icons.Default.NorthEast, tokens.recordType("EXPENSE"), m) {
                         open("transaction")
                     }
                 },
                 { m ->
-                    HomeAction("Cash out", Icons.Outlined.LocalAtm, yardColors().warning, m) {
+                    HomeAction("Cash out", Icons.Outlined.LocalAtm, tokens.account("CASH"), m) {
                         open("cashOut")
                     }
                 },
                 { m ->
-                    HomeAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, yardColors().hue(YardHue.MOVE), m) {
+                    HomeAction(
+                        "Receipt",
+                        Icons.AutoMirrored.Filled.ReceiptLong,
+                        tokens.hue(YardHue.MOVE),
+                        m,
+                    ) {
                         open("scan")
                     }
                 },
                 { m ->
-                    HomeAction("Transfer", Icons.Default.SwapHoriz, yardColors().hue(YardHue.PLUM), m) {
+                    HomeAction("Transfer", Icons.Default.SwapHoriz, tokens.recordType("TRANSFER"), m) {
                         open("transfer")
                     }
                 },
@@ -366,160 +421,118 @@ internal fun DashboardPage(
                     }
                 )
                     listOf<@Composable (Modifier) -> Unit>({ m ->
-                        HomeAction("Statement", Icons.Default.Description, yardColors().hue(YardHue.MOVE), m) {
+                        HomeAction("Statement", Icons.Default.Description, tokens.hue(YardHue.MOVE), m) {
                             open("statementImport")
                         }
                     })
                 else emptyList()
-        val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4
+        val perRow = if (LocalDensity.current.fontScale > 1.3f) 3 else actions.size.coerceAtMost(6)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             actions.chunked(perRow).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     row.forEach { it(Modifier.weight(1f)) }
-                    // A short last row keeps its columns, so its actions line up with the row above
-                    // instead of spreading across the whole width.
                     repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
-        if (recentExpenses.isNotEmpty())
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(recentExpenses, key = { it.id }) { tx ->
-                    OutlinedButton(
-                        onClick = { open("repeat:${tx.id}") },
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            "${tx.category} · ${Money.format(tx.amountMinor)}",
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
         if (scope != null)
             Text(
                 "This account only. Unassigned bills are in All accounts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        // 3. Budget: one stacked bar and what is left in each group.
         HomePanel {
-            HomeSectionTitle("Where it stands", "Used ${Money.format(Money.sum(usage.used))}")
-            val colors = chartColors()
+            val allocated = Money.sum(usage.allocation)
+            val used = Money.sum(usage.used)
+            HomeSectionTitle(
+                "Budget",
+                if (allocated > 0) "${(used * 100 / allocated).coerceAtLeast(0)}% of pay used"
+                else "Used ${Money.format(used)}",
+            )
             val labels = listOf("Needs", "Wants", "Savings")
-            val pace =
-                remember(profile.periodStart, profile.nextPayday, today) {
-                    ChartMath.paceFraction(
-                        LocalDate.parse(profile.periodStart),
-                        LocalDate.parse(profile.nextPayday).minusDays(1),
-                        today,
+            BudgetStack(usage.allocation, usage.used, tokens.groups)
+            labels.forEachIndexed { i, label ->
+                val left = usage.allocation[i] - usage.used[i]
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.size(10.dp).background(tokens.groups[i], CircleShape))
+                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (left >= 0)
+                            "${Money.format(left)} ${if (i == 2) "to go" else "left"}"
+                        else "${Money.format(-left)} over",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (left < 0) tokens.overdue else MaterialTheme.colorScheme.onSurface,
                     )
                 }
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                labels.forEachIndexed { i, label ->
-                    MeterBar(
-                        label,
-                        usage.allocation[i],
-                        usage.used[i],
-                        colors[i],
-                        pace = pace.takeIf { usage.allocation[i] > 0 },
-                    )
-                }
-                ChartNote("The line on each bar marks an even pace for today.")
             }
             val over = usage.allocation.indices.filter { usage.used[it] > usage.allocation[it] }
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Text(
-                    when {
-                        usage.income <= 0 -> "Record received income to fund your budget targets."
-                        over.isNotEmpty() ->
-                            "Over target in ${over.joinToString { labels[it] }}. Review your plan."
-                        else -> "On track. Every bucket is under its share of the pay period."
-                    },
-                    Modifier.padding(14.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            Text(
+                when {
+                    usage.income <= 0 -> "Record received income to fund your budget targets."
+                    over.isNotEmpty() ->
+                        "Over target in ${over.joinToString { labels[it] }}. Review your plan."
+                    else -> "On track. Every bucket is under its share of the pay period."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        // 4. Coming up: the next two, and what is already set aside.
         HomePanel {
-            HomeSectionTitle("Coming up", "Already spoken for")
+            HomeSectionTitle(
+                "Coming up",
+                Money.sum(openBills.map { it.remainingMinor }).takeIf { it > 0 }?.let {
+                    "${Money.format(it)} set aside"
+                } ?: "Already spoken for",
+            )
             if (upcoming.isEmpty()) {
                 Text("No upcoming bills", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { open("commitment") }) { Text("Add your first bill") }
             }
             upcoming.forEach { row ->
                 val c = row.commitment
-                val days = c.dueDate?.let { ChronoUnit.DAYS.between(today, LocalDate.parse(it)) }
+                val due = c.dueDate?.let { ChronoUnit.DAYS.between(today, LocalDate.parse(it)) }
                 val detail =
                     if (row.fulfilledMinor > 0)
                         "${Money.format(row.fulfilledMinor)} paid · ${Money.format(row.remainingMinor)} left"
                     else
                         when {
-                            days == null -> "No due date"
-                            days < 0 -> "Overdue by ${-days} days"
-                            days == 0L -> "Due today"
-                            else -> "Due in $days days"
+                            due == null -> "No due date"
+                            due < 0 -> "Overdue by ${-due} days"
+                            due == 0L -> "Due today"
+                            else -> "Due in $due days"
                         }
                 HomeRecord(
                     c.name,
                     detail,
                     if (row.fulfilledMinor > 0) "Part paid" else Money.format(row.remainingMinor),
                     homeBillIcon(c.name),
-                    if (c.name.contains("water", true)) yardColors().hue(YardHue.MOVE) else yardColors().hue(YardHue.PLUM),
+                    if (due != null && due < 0) tokens.overdue else tokens.warning,
                     amountColor =
-                        if (row.fulfilledMinor > 0) yardColors().warning
+                        if (row.fulfilledMinor > 0) tokens.warning
                         else MaterialTheme.colorScheme.onSurface,
                     click = { open("pay:${c.id}") },
                 )
             }
+            if (openBills.size > upcoming.size)
+                TextButton(onClick = { open("tab:Plan") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("See all ${openBills.size} in Plan")
+                }
         }
-        val partner =
-            data.ledger.commitments.firstOrNull { it.commitment.name.contains("partner", true) }
-        val goal = data.ledger.goals.firstOrNull()
-        val tiles: @Composable (Modifier) -> Unit = { tileModifier ->
-            HomeProgressTile(
-                "Partner",
-                partner?.commitment?.name ?: "Plan a hand",
-                partner?.let {
-                    "${Money.format(it.fulfilledMinor)} of ${Money.format(it.commitment.amountMinor)} paid"
-                } ?: "Add a scheduled payment",
-                partner?.let { homeFraction(it.fulfilledMinor, it.commitment.amountMinor) } ?: 0f,
-                yardColors().warning,
-                tileModifier,
-                click = { open(partner?.let { "editCommit:${it.commitment.id}" } ?: "commitment") },
-            )
-            HomeProgressTile(
-                "Savings goal",
-                goal?.goal?.name ?: "Set a goal",
-                goal?.let {
-                    "${Money.format(it.savedMinor)} of ${Money.format(it.goal.targetMinor)}"
-                } ?: "Save for what matters",
-                goal?.let { homeFraction(it.savedMinor, it.goal.targetMinor) } ?: 0f,
-                yardColors().hue(YardHue.PLUM),
-                tileModifier,
-                click = { open(if (goal != null) "plan" else "goal") },
-            )
-        }
-        if (LocalDensity.current.fontScale > 1.4f)
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                tiles(Modifier.fillMaxWidth())
-            }
-        else
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                tiles(Modifier.weight(1f).fillMaxHeight())
-            }
+        // 5. Latest: the last few records, whatever day they were on.
         HomePanel {
-            val spent = Money.sum(todays.filter { it.kind == "EXPENSE" }.map { it.amountMinor })
-            HomeSectionTitle("Today", "${todays.size} records · ${Money.format(spent)} spent")
-            if (todays.isEmpty())
+            HomeSectionTitle(
+                "Latest",
+                "${todays.size} today · ${Money.format(spentToday)} spent",
+            )
+            if (latest.isEmpty())
                 Text(
-                    "No records today. Add an expense to get started.",
+                    "No records yet. Add an expense to get started.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -527,7 +540,7 @@ internal fun DashboardPage(
                 remember(data.accountEntries, data.ledger.accounts) {
                     transactionAccounts(data.accountEntries, data.ledger.accounts)
                 }
-            todays.take(3).forEach { tx ->
+            latest.forEach { tx ->
                 val accountNames = accounts[tx.id].orEmpty().joinToString { it.account.name }
                 val type =
                     when (tx.kind) {
@@ -549,7 +562,9 @@ internal fun DashboardPage(
                     listOf(type, accountNames).filter { it.isNotBlank() }.joinToString(" · "),
                     sign + Money.format(tx.amountMinor),
                     categoryIdentity(tx.category).icon,
-                    if (tx.category.contains("grocer", true)) yardColors().overdue else yardColors().hue(YardHue.MOVE),
+                    tokens.recordType(tx.kind),
+                    amountColor =
+                        if (sign == "+") tokens.moneyIn else MaterialTheme.colorScheme.onSurface,
                     click = { open("editTx:${tx.id}") },
                 )
             }
@@ -560,6 +575,120 @@ internal fun DashboardPage(
                 shape = MaterialTheme.shapes.large,
             ) {
                 Text("See all activity", color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        // The rest sits below the digest: spend again, and the progress you are tracking.
+        if (recentExpenses.isNotEmpty()) {
+            HomeSectionTitle("Spend again", "One tap repeats it")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(recentExpenses, key = { it.id }) { tx ->
+                    OutlinedButton(
+                        onClick = { open("repeat:${tx.id}") },
+                        shape = MaterialTheme.shapes.large,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Text(
+                            "${tx.category} · ${Money.format(tx.amountMinor)}",
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+        val partner =
+            data.ledger.commitments.firstOrNull { it.commitment.name.contains("partner", true) }
+        val goal = data.ledger.goals.firstOrNull()
+        val tiles: @Composable (Modifier) -> Unit = { tileModifier ->
+            HomeProgressTile(
+                "Partner",
+                partner?.commitment?.name ?: "Plan a hand",
+                partner?.let {
+                    "${Money.format(it.fulfilledMinor)} of ${Money.format(it.commitment.amountMinor)} paid"
+                } ?: "Add a scheduled payment",
+                partner?.let { homeFraction(it.fulfilledMinor, it.commitment.amountMinor) } ?: 0f,
+                tokens.account("PARDNA"),
+                tileModifier,
+                click = { open(partner?.let { "editCommit:${it.commitment.id}" } ?: "commitment") },
+            )
+            HomeProgressTile(
+                "Savings goal",
+                goal?.goal?.name ?: "Set a goal",
+                goal?.let {
+                    "${Money.format(it.savedMinor)} of ${Money.format(it.goal.targetMinor)}"
+                } ?: "Save for what matters",
+                goal?.let { homeFraction(it.savedMinor, it.goal.targetMinor) } ?: 0f,
+                tokens.savings,
+                tileModifier,
+                click = { open(if (goal != null) "plan" else "goal") },
+            )
+        }
+        if (LocalDensity.current.fontScale > 1.4f)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                tiles(Modifier.fillMaxWidth())
+            }
+        else
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                tiles(Modifier.weight(1f).fillMaxHeight())
+            }
+    }
+}
+
+/** One fact in Home's strip: a short label over its value, a tap away from its detail. */
+@Composable
+private fun HomeStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color? = null,
+    click: () -> Unit,
+) {
+    Surface(
+        onClick = click,
+        modifier = modifier.testTag("Home stat $label"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium,
+                color = valueColor ?: MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+/** Needs, Wants and Savings side by side, each as wide as its share and filled as far as used. */
+@Composable
+private fun BudgetStack(allocation: List<Long>, used: List<Long>, colors: List<Color>) {
+    val total = allocation.sum()
+    Row(
+        Modifier.fillMaxWidth()
+            .height(14.dp)
+            .clip(MaterialTheme.shapes.extraSmall)
+            .semantics {
+                contentDescription =
+                    listOf("Needs", "Wants", "Savings")
+                        .mapIndexed { i, name ->
+                            "$name ${Money.format(used[i])} of ${Money.format(allocation[i])}"
+                        }
+                        .joinToString()
+            },
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        allocation.forEachIndexed { i, share ->
+            val weight = if (total > 0) share.toFloat().coerceAtLeast(1f) else 1f
+            val filled = if (share > 0) (used[i].toFloat() / share).coerceIn(0f, 1f) else 0f
+            Box(Modifier.weight(weight).fillMaxHeight().background(colors[i].copy(alpha = .25f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(filled).background(colors[i]))
             }
         }
     }
