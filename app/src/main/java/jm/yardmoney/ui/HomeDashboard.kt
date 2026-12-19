@@ -261,6 +261,7 @@ internal fun DashboardPage(
                 )
                 .map { it.primary }
                 .filter { it.remainingMinor > 0 }
+                .sortedBy { it.commitment.dueDate ?: "9999" }
         }
     val upcoming = openBills.take(2)
     val dueThisWeek =

@@ -73,6 +73,12 @@ class HomeDashboardUiTest {
         show { route = it }
         compose.onNodeWithText("Wah gwaan").assertIsDisplayed()
         compose.onNodeWithText("Safe to spend today").assertIsDisplayed()
+        // The strip under the hero: three facts, each a tap from its detail.
+        compose.onNodeWithTag("Home stat Spent today").assertIsDisplayed().performClick()
+        assertEquals("activity", route)
+        compose.onNodeWithTag("Home stat Payday").assertIsDisplayed().performClick()
+        assertEquals("plan", route)
+        compose.onNodeWithTag("Home stat Bills due").assertIsDisplayed()
         screenshot("home-top")
         listOf(
                 "Expense" to "transaction",
@@ -89,8 +95,11 @@ class HomeDashboardUiTest {
         compose.onNodeWithText("Budget").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()
         screenshot("home-budget-bills")
-        compose.onNodeWithText("Part paid").performScrollTo().performClick()
-        assertEquals("pay:phone", route)
+        // Coming up shows the next two; the rest are one tap away in Plan.
+        compose.onNodeWithText("Light bill").performScrollTo().performClick()
+        assertEquals("pay:light", route)
+        compose.onNodeWithText("See all 3 in Plan").performScrollTo().performClick()
+        assertEquals("tab:Plan", route)
         compose.onNodeWithText("Savings goal").performScrollTo().performClick()
         assertEquals("plan", route)
         compose.onNodeWithText("See all activity").performScrollTo().assertIsDisplayed()

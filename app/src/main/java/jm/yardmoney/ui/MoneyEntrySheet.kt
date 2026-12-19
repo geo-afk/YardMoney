@@ -221,7 +221,7 @@ internal fun StagedEditSheet(
                     }
                 Box(
                     Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = .25f))
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f))
                         .clickable(onClick = ::dismiss)
                 )
                 Surface(

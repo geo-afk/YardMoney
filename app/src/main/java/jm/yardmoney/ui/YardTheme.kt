@@ -10,7 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -225,6 +229,7 @@ internal fun AppearancePanel() {
     val context = LocalContext.current
     val prefs = remember { context.appearancePrefs() }
     val appearance by rememberAppearance()
+    AppearancePreview()
     Choice("Control corners", appearance.corners.name, ControlCorners.entries.map { it.name }) {
         prefs.edit().putString(Prefs.CORNERS, it).apply()
     }
@@ -250,7 +255,7 @@ internal fun AppearancePanel() {
             .apply()
     }
     Text(
-        "System follows your phone. AMOLED uses true black. Named themes include their own background and accent palette.",
+        "System follows your phone. AMOLED uses true black. Named themes, YardMoney Classic among them, include their own background and accent palette. Every screen follows what you pick here.",
         style = MaterialTheme.typography.bodySmall,
     )
     if (Build.VERSION.SDK_INT >= 31)
@@ -340,4 +345,89 @@ internal fun AppTypeTheme(content: @Composable () -> Unit) {
             ),
         content = content,
     )
+}
+
+/**
+ * A small live sample of the app at the top of Appearance: every change below shows here at once,
+ * drawn with exactly the colours, corners and type the rest of the app will use.
+ */
+@Composable
+internal fun AppearancePreview() {
+    val tokens = yardColors()
+    val c = MaterialTheme.colorScheme
+    Surface(
+        color = c.background,
+        shape = MaterialTheme.shapes.large,
+        border = androidx.compose.foundation.BorderStroke(1.dp, c.outlineVariant),
+        modifier =
+            Modifier.fillMaxWidth().testTag("appearance-preview").semantics(
+                mergeDescendants = true
+            ) {
+                contentDescription = "Preview of the current appearance"
+            },
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Preview", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            Surface(shape = MaterialTheme.shapes.medium, color = c.primaryContainer) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(
+                        "Safe to spend today",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.onPrimaryContainer,
+                    )
+                    Text(
+                        "J$4,850",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = c.onPrimaryContainer,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("CURRENT" to "Bank", "CREDIT_CARD" to "Card", "PARDNA" to "Pardna", "SAVINGS" to "Savings")
+                    .forEach { (kind, name) ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = tokens.accountContainer(kind),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    accountKindIcon(kind),
+                                    null,
+                                    Modifier.size(14.dp),
+                                    tint = tokens.account(kind),
+                                )
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.onAccountContainer(kind),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("+J$96,000", style = MaterialTheme.typography.labelLarge, color = tokens.moneyIn)
+                Text("Due Monday", style = MaterialTheme.typography.labelLarge, color = tokens.warning)
+                Text("Overdue", style = MaterialTheme.typography.labelLarge, color = tokens.overdue)
+            }
+            Row(
+                Modifier.fillMaxWidth().height(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                listOf(5f, 3f, 2f).forEachIndexed { i, w ->
+                    Surface(
+                        Modifier.weight(w).fillMaxHeight(),
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = tokens.groups[i],
+                    ) {}
+                }
+            }
+        }
+    }
 }
