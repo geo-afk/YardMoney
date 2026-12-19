@@ -44,7 +44,7 @@ internal fun ActivityPage(
     val start = LocalDate.parse(requireNotNull(data.ledger.profile).periodStart)
     // The tabs this account shows; the page opens on the first. A tab saved for another account,
     // or by an older version, falls back to it.
-    val tabs = remember(data.ledger.accounts, data.ledger.profile, scope) { activityTabs(data, scope) }
+    val tabs = remember(data, scope) { activityTabs(data, scope) }
     var savedKind by rememberSaveable(scope) { mutableStateOf(tabs.first().key) }
     val kind = savedKind.takeIf { saved -> tabs.any { it.key == saved } } ?: tabs.first().key
     val currentTab = tabs.first { it.key == kind }
@@ -193,6 +193,13 @@ internal fun ActivityPage(
                 keyboard?.hide()
                 savedKind = it
             }
+            // A pardna's throws are its rounds: each one in order, thrown, due or missed.
+            val pardnaInView =
+                scope?.takeIf { id ->
+                    data.ledger.accounts.any { it.account.id == id && it.account.kind == "PARDNA" }
+                }
+            if (pardnaInView != null && kind == ActivityTabKeys.DEPOSIT)
+                PardnaRoundsList(data, pardnaInView, today)
             HomePanel {
                 ActivityChartBody(
                     model,

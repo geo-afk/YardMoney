@@ -260,6 +260,48 @@ private fun MainPages(
                             .savedValues()
                 form = "transaction"
             }
+            // Money taken from an emergency fund goes back to everyday money, with its reason kept
+            // as the record's category: "emergencyUse" asks why, "emergencyUse:<reason>" records.
+            route == "emergencyUse" -> form = "emergencyUse"
+            route.startsWith("emergencyUse:") -> {
+                val reason = route.substringAfter(':').takeIf { it in emergencyReasons } ?: "Other"
+                val everyday =
+                    latestData.ledger.accounts
+                        .filter { it.account.id != scope && canFundBudget(it.account.kind) }
+                        .sortedByDescending {
+                            it.account.id == latestData.ledger.profile?.incomeAccountId
+                        }
+                        .firstOrNull()
+                if (scope == null || everyday == null) {
+                    form = if (everyday == null) "account:CURRENT" else "missingRecord"
+                    return
+                }
+                cashOut = false
+                payCommitId = null
+                txFixed = true
+                txKind = "TRANSFER"
+                txAccount = scope
+                txDestination = everyday.account.id
+                quickDraftValues =
+                    QuickAddDraft("", "Emergency: $reason", reason, "NEEDS", scope, today.toString())
+                        .savedValues()
+                form = "transaction"
+            }
+            // A correction to one account's balance, from that account's settings.
+            route.startsWith("adjust:") -> {
+                val accountId = route.substringAfter(':')
+                if (latestData.ledger.accounts.none { it.account.id == accountId }) {
+                    form = "missingRecord"
+                    return
+                }
+                cashOut = false
+                payCommitId = null
+                quickDraftValues = null
+                txFixed = true
+                txKind = "ADJUSTMENT"
+                txAccount = accountId
+                form = "transaction"
+            }
             // Adding cash: from a bank account, or cash someone handed over.
             route == "addCash" -> form = "addCash"
             route == "addCash:bank" -> {
@@ -916,6 +958,17 @@ private fun MainPages(
             form = null
             openPage(route)
         }
+    if (form == "emergencyUse")
+        EmergencyReasonSheet(close = { form = null }) { reason ->
+            form = null
+            openPage("emergencyUse:$reason")
+        }
+    form?.takeIf { it.startsWith("fileClaim:") }?.let { route ->
+        FileClaimSheet(model, data, route.substringAfter(':'), busy) { form = null }
+    }
+    form?.takeIf { it.startsWith("claim:") }?.let { route ->
+        ClaimSheet(model, data, route.substringAfter(':'), busy) { form = null }
+    }
     form?.takeIf { it.startsWith("cashStatement:") }?.let { route ->
         AccountStatementSheet(model, data, route.substringAfter(':')) { form = null }
     }
@@ -925,6 +978,10 @@ private fun MainPages(
             planJump++
             tab = "Plan"
             form = null
+        } else if (it?.startsWith("adjust:") == true) {
+            // Fixing a balance opens the record form, which is MainPages' to show.
+            form = null
+            openPage(it)
         } else form = it
     }
 }

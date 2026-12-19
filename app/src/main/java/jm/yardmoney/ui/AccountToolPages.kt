@@ -101,6 +101,8 @@ internal fun AccountToolPage(
                 AccountTypeDetail(view, row, today, open)
                 if (destination == "Payoff" || destination == "Hands")
                     AccountSchedule(all, scope!!, today, open, "Payments still to come")
+                if (destination == "Hands") PardnaBankerCard(all, row)
+                if (destination == "Policies") ClaimsSection(all, scope!!, open)
             }
         }
     }

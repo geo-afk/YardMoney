@@ -207,31 +207,10 @@ internal fun recordChoices(
                         "pardnaDraw:$id",
                     )
                     .takeIf { drawsDue > 0 },
-                RecordChoice(
-                    "Income",
-                    "Money paid into the pardna",
-                    Icons.Default.SouthWest,
-                    "record:INCOME",
-                ),
-                RecordChoice(
-                    "Refund",
-                    "Money the banker gave back",
-                    Icons.AutoMirrored.Filled.Undo,
-                    "record:REFUND",
-                    fixes,
-                ),
-                RecordChoice(
-                    "Expense",
-                    "A fee or cost taken from the pardna",
-                    Icons.Default.NorthEast,
-                    "record:EXPENSE",
-                    fixes,
-                ),
-                fixBalance,
             )
         }
-        AccountFamily.SAVINGS,
-        AccountFamily.EMERGENCY ->
+        // A correction to the balance lives in the account's settings, not among everyday records.
+        AccountFamily.SAVINGS ->
             listOf(
                 RecordChoice(
                     "Put money in",
@@ -240,19 +219,33 @@ internal fun recordChoices(
                     "record:DEPOSIT",
                 ),
                 RecordChoice(
-                    "Take money out",
+                    "Take out",
                     "Back to everyday money",
                     Icons.Default.NorthEast,
                     "record:TRANSFER",
                 ),
                 RecordChoice(
-                    "Interest earned",
+                    "Interest",
                     "Paid by the bank",
                     Icons.Default.Percent,
                     "record:INCOME",
                 ),
-                statement,
-                fixBalance,
+                RecordChoice("New goal", "Something to save toward", Icons.Default.Flag, "goal"),
+            )
+        AccountFamily.EMERGENCY ->
+            listOf(
+                RecordChoice(
+                    "Top up",
+                    "From an everyday account",
+                    Icons.Default.Savings,
+                    "record:DEPOSIT",
+                ),
+                RecordChoice(
+                    "Used for an emergency",
+                    "Money taken out, and why",
+                    Icons.Default.NorthEast,
+                    "emergencyUse",
+                ),
             )
         AccountFamily.INVESTMENT ->
             listOf(
@@ -269,7 +262,7 @@ internal fun recordChoices(
                     Icons.Default.Add,
                     "holding:$id",
                 ),
-                fixBalance,
+                fixBalance.copy(label = "Update value", detail = "What it is worth today"),
             )
         AccountFamily.BOND ->
             listOf(
@@ -296,10 +289,10 @@ internal fun recordChoices(
                     nextPayment ?: "record:EXPENSE",
                 ),
                 RecordChoice(
-                    "Claim payout",
-                    "Money the insurer paid",
+                    "File a claim",
+                    "Track it until the insurer pays",
                     Icons.Default.SouthWest,
-                    "record:INCOME",
+                    "fileClaim:$id",
                 ),
                 RecordChoice(
                     "Add a policy",

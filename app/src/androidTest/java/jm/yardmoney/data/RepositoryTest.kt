@@ -72,7 +72,7 @@ class RepositoryTest {
             0,
         )
         val snapshot = repo.snapshot.first()
-        assertEquals(0L, snapshot.ledger.accounts.single().balanceMinor)
+        assertEquals(0L, snapshot.ledger.accounts.single { it.account.kind == "CASH" }.balanceMinor)
         assertTrue(snapshot.ledger.transactions.isEmpty())
     }
 
@@ -134,7 +134,7 @@ class RepositoryTest {
             ),
             100000,
         )
-        cash = repo.snapshot.first().ledger.accounts.single().account.id
+        cash = repo.snapshot.first().ledger.accounts.single { it.account.kind == "CASH" }.account.id
     }
 
     @After
@@ -168,7 +168,7 @@ class RepositoryTest {
     @Test
     fun accountSettingsEditEveryField() = runBlocking {
         repo.editAccount(cash, "  Wallet money ", false, "WALLET", 150000)
-        val row = repo.snapshot.first().ledger.accounts.single()
+        val row = repo.snapshot.first().ledger.accounts.single { it.account.id == cash }
         assertEquals("Wallet money", row.account.name)
         assertEquals("WALLET", row.account.kind)
         assertFalse(row.account.included)
@@ -181,18 +181,19 @@ class RepositoryTest {
 
     @Test
     fun onlyEmptyNonLastAccountsCanBeDeleted() = runBlocking {
+        // Setup also made a Savings account; take it away so cash is the last account.
+        repo.deleteAccount(repo.dao.readAccounts().single { it.account.kind == "SAVINGS" }.account.id)
         fails { repo.deleteAccount(cash) }
         repo.post(expense())
-        repo.addAccount("Bank", "CURRENT", 0, true)
-        val bank =
-            repo.snapshot.first().ledger.accounts.first { it.account.id != cash }.account.id
+        val bank = repo.addAccount("Bank", "CURRENT", 0, true)
         assertNotNull(repo.accountDeleteBlocker(cash))
         fails { repo.deleteAccount(cash) }
         assertNull(repo.accountDeleteBlocker(bank))
         repo.addCommitment("Rent", "BILL", 1000, repo.today, accountId = bank)
         repo.deleteAccount(bank)
         val state = repo.snapshot.first()
-        assertEquals(listOf(cash), state.ledger.accounts.map { it.account.id })
+        // Adding a bank that splits its pay brought a Savings account back; it is not the bank.
+        assertEquals(listOf(cash), state.ledger.accounts.filter { it.account.kind != "SAVINGS" }.map { it.account.id })
         assertNull(state.ledger.commitments.single().commitment.accountId)
         fails { repo.deleteAccount(cash) }
     }
@@ -214,7 +215,7 @@ class RepositoryTest {
     fun retryPostsOnce() = runBlocking {
         val a = repo.post(expense())
         assertEquals(a, repo.post(expense()))
-        assertEquals(90000L, repo.snapshot.first().ledger.accounts.single().balanceMinor)
+        assertEquals(90000L, repo.snapshot.first().ledger.accounts.single { it.account.kind == "CASH" }.balanceMinor)
         assertEquals(1, repo.snapshot.first().ledger.transactions.size)
     }
 
@@ -223,7 +224,7 @@ class RepositoryTest {
         fails { repo.post(expense().copy(splits = listOf("Food" to 9000))) }
         val state = repo.snapshot.first()
         assertTrue(state.ledger.transactions.isEmpty())
-        assertEquals(100000L, state.ledger.accounts.single().balanceMinor)
+        assertEquals(100000L, state.ledger.accounts.single { it.account.kind == "CASH" }.balanceMinor)
     }
 
     @Test
@@ -232,7 +233,7 @@ class RepositoryTest {
         val c = repo.snapshot.first().ledger.commitments.single().commitment
         repo.post(expense(commit = c.id))
         val state = repo.snapshot.first()
-        assertEquals(90000L, state.ledger.accounts.single().balanceMinor)
+        assertEquals(90000L, state.ledger.accounts.single { it.account.kind == "CASH" }.balanceMinor)
         assertEquals(10000L, state.ledger.commitments.single().remainingMinor)
         val result =
             BudgetEngine.safeToSpend(
@@ -252,7 +253,7 @@ class RepositoryTest {
         repo.post(expense(commit = c.id))
         val state = repo.snapshot.first()
         // The whole payment leaves the account and the whole payment is spending.
-        assertEquals(90000L, state.ledger.accounts.single().balanceMinor)
+        assertEquals(90000L, state.ledger.accounts.single { it.account.kind == "CASH" }.balanceMinor)
         assertEquals(10000L, state.ledger.transactions.single { it.kind == "EXPENSE" }.amountMinor)
         assertEquals(10000L, Money.sum(state.splits.map { it.amountMinor }))
         // The reservation is released, and only by what was reserved: never counted twice.
@@ -475,7 +476,7 @@ class RepositoryTest {
                 )
             )
         }
-        assertEquals(96000L, repo.snapshot.first().ledger.accounts.single().balanceMinor)
+        assertEquals(96000L, repo.snapshot.first().ledger.accounts.single { it.account.kind == "CASH" }.balanceMinor)
     }
 
     @Test

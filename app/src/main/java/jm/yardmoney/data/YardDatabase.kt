@@ -34,8 +34,9 @@ import androidx.room.RoomDatabase
             Holding::class,
             InsurancePolicy::class,
             GoalItem::class,
+            InsuranceClaim::class,
         ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class YardDatabase : RoomDatabase() {
@@ -60,6 +61,7 @@ abstract class YardDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
+                    MIGRATION_10_11,
                 )
 
         /** The migrations needed to come from [from] up to the current schema. */
@@ -75,6 +77,30 @@ abstract class YardDatabase : RoomDatabase() {
          * savings, cards and the rest never had income split and now say so. No income account is
          * chosen yet.
          */
+        /**
+         * An emergency fund can aim at months of essential spending, savings accounts can carry an
+         * interest rate, a pardna keeps its banker's phone, and insurance claims are tracked from
+         * filing to payment. Every existing record stays as it was: the new columns start empty.
+         */
+        val MIGRATION_10_11 =
+            object : androidx.room.migration.Migration(10, 11) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE accounts ADD COLUMN targetMonths INTEGER")
+                    db.execSQL("ALTER TABLE accounts ADD COLUMN interestRateBp INTEGER")
+                    db.execSQL(
+                        "ALTER TABLE pardna_plans ADD COLUMN bankerPhone TEXT NOT NULL DEFAULT ''"
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `insurance_claims` (`id` TEXT NOT NULL, `accountId` TEXT NOT NULL, `policyId` TEXT, `filedDate` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `status` TEXT NOT NULL, `paidTransactionId` TEXT, `notes` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`policyId`) REFERENCES `insurance_policies`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`paidTransactionId`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )"
+                    )
+                    listOf("accountId", "policyId", "paidTransactionId").forEach { column ->
+                        db.execSQL(
+                            "CREATE INDEX IF NOT EXISTS `index_insurance_claims_$column` ON `insurance_claims` (`$column`)"
+                        )
+                    }
+                }
+            }
+
         val MIGRATION_9_10 =
             object : androidx.room.migration.Migration(9, 10) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {

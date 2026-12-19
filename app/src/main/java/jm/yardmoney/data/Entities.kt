@@ -38,6 +38,13 @@ data class Account(
      * may switch it on; a new bank account starts with it on, a new cash account with it off.
      */
     @ColumnInfo(defaultValue = "0") val budgetSplit: Boolean = false,
+    /**
+     * An emergency fund's target as months of essential spending, when it was set that way; the
+     * amount in [targetMinor] is then worked out from it. Null means a fixed amount, or none.
+     */
+    val targetMonths: Int? = null,
+    /** The yearly interest a savings account or emergency fund pays, in basis points. */
+    val interestRateBp: Int? = null,
 )
 
 data class AccountBalance(@Embedded val account: Account, val balanceMinor: Long)

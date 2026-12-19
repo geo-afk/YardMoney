@@ -142,6 +142,7 @@ class FinanceRepository(private val db: YardDatabase) {
                 "holdings",
                 "insurance_policies",
                 "goal_items",
+                "insurance_claims",
             )
             .conflate()
             .map {
@@ -153,6 +154,7 @@ class FinanceRepository(private val db: YardDatabase) {
                         dao.readHoldings(),
                         dao.readPolicies(),
                         dao.readGoalItems(),
+                        dao.readClaims(),
                     )
                 }
             }
@@ -281,6 +283,27 @@ class FinanceRepository(private val db: YardDatabase) {
         val cash = id()
         dao.insert(Account(cash, "Cash", "CASH", openingMinor, true, budgetSplit = true))
         dao.put(profile.copy(incomeAccountId = cash))
+        ensureSavingsAccount()
+    }
+
+    /**
+     * Once any account splits its pay and the split keeps a Savings share, that share needs
+     * somewhere to go: a savings account named "Savings" is made if there is none. It is protected
+     * money, so it is left out of safe to spend. Running it again changes nothing.
+     */
+    suspend fun ensureSavingsAccount(): String? = db.withTransaction {
+        val profile = dao.getProfile() ?: return@withTransaction null
+        val accounts = dao.readAccounts().map { it.account }
+        if (
+            profile.savingsBp <= 0 ||
+                accounts.none { it.budgetSplit } ||
+                accounts.any { it.kind == "SAVINGS" } ||
+                accounts.size >= 1000
+        )
+            return@withTransaction null
+        val savings = id()
+        dao.insert(Account(savings, "Savings", "SAVINGS", 0, false))
+        savings
     }
 
     /** Where pay lands. Null clears the choice; any account may be chosen. */
@@ -307,9 +330,10 @@ class FinanceRepository(private val db: YardDatabase) {
             require(p.anchorDay < p.secondDay) { "The second pay day must come after the first." }
     }
 
-    suspend fun updateSplit(split: BudgetSplit) {
+    suspend fun updateSplit(split: BudgetSplit) = db.withTransaction {
         val p = dao.getProfile() ?: error("Complete setup first.")
         dao.put(p.copy(needsBp = split.needs, wantsBp = split.wants, savingsBp = split.savings))
+        ensureSavingsAccount()
     }
 
     suspend fun confirmPayday(newDate: LocalDate, receivedBudgetIncome: Long) {
@@ -359,6 +383,7 @@ class FinanceRepository(private val db: YardDatabase) {
                 budgetSplit = budgetSplit && kind in BUDGET_SPLIT_KINDS,
             )
         )
+        ensureSavingsAccount()
         return accountId
     }
 
@@ -893,10 +918,14 @@ class FinanceRepository(private val db: YardDatabase) {
         banker: String,
         plan: PardnaPlan,
         notes: String = "",
+        bankerPhone: String = "",
     ) = db.withTransaction {
         requireKind(accountId, "PARDNA")
         PardnaMath.validate(plan)
         require(banker.trim().length <= 120) { "Use a banker name of up to 120 characters." }
+        require(validPhone(bankerPhone)) {
+            "Enter the banker's phone as digits, with spaces, dashes, brackets or a leading +."
+        }
         require(notes.length <= 500) { "Keep notes under 500 characters." }
         require(plan.startDate in today.minusYears(10)..today.plusYears(5)) {
             "Choose a start date within the last ten years or the next five."
@@ -914,10 +943,82 @@ class FinanceRepository(private val db: YardDatabase) {
                 formatDrawPositions(plan.drawPositions),
                 plan.bankerTakesHand,
                 notes.trim(),
+                bankerPhone.trim(),
             )
         )
         materializePardnaThrows(accountId, plan)
     }
+
+    /** A claim filed on an insurance account, optionally against one of its policies. */
+    suspend fun fileClaim(
+        accountId: String,
+        policyId: String?,
+        filedDate: LocalDate,
+        amountMinor: Long,
+        notes: String = "",
+    ): String = db.withTransaction {
+        requireKind(accountId, "INSURANCE")
+        require(policyId == null || dao.policy(policyId)?.accountId == accountId) {
+            "Choose a policy on this account."
+        }
+        require(amountMinor in 1..Money.MAX_MINOR) { "Enter the amount claimed." }
+        require(filedDate in today.minusYears(10)..today) {
+            "Choose a filing date in the last ten years, up to today."
+        }
+        require(notes.length <= 500) { "Keep notes under 500 characters." }
+        val claim = id()
+        dao.put(
+            InsuranceClaim(claim, accountId, policyId, filedDate.toString(), amountMinor, ClaimStatus.FILED, null, notes.trim())
+        )
+        claim
+    }
+
+    /** Approves or denies a claim. Paying one goes through [markClaimPaid], which records the money. */
+    suspend fun setClaimStatus(claimId: String, status: String) = db.withTransaction {
+        val claim = dao.claim(claimId) ?: error("Claim not found.")
+        require(status != ClaimStatus.PAID) { "Record the payout to mark a claim paid." }
+        require(status in ClaimStatus.next(claim.status)) {
+            "A ${ClaimStatus.label(claim.status).lowercase()} claim can't become ${ClaimStatus.label(status).lowercase()}."
+        }
+        dao.put(claim.copy(status = status))
+    }
+
+    /**
+     * The insurer has paid: the payout is recorded as income on [depositAccountId], the account it
+     * landed in, and the claim is marked paid and linked to that record, in one step.
+     */
+    suspend fun markClaimPaid(
+        claimId: String,
+        depositAccountId: String,
+        amountMinor: Long,
+        date: LocalDate,
+    ): String = db.withTransaction {
+        val claim = dao.claim(claimId) ?: error("Claim not found.")
+        require(ClaimStatus.PAID in ClaimStatus.next(claim.status)) {
+            "This claim is already ${ClaimStatus.label(claim.status).lowercase()}."
+        }
+        require(date >= LocalDate.parse(claim.filedDate)) { "A claim is paid on or after it was filed." }
+        val policy = claim.policyId?.let { dao.policy(it) }
+        val account = dao.account(claim.accountId) ?: error("Account not found.")
+        val tx =
+            postInside(
+                TransactionInput(
+                    key = "claim:$claimId",
+                    kind = "INCOME",
+                    amountMinor = amountMinor,
+                    date = date,
+                    description = "${policy?.insurer ?: account.name} claim",
+                    category = "Insurance claim",
+                    bucket = "NEEDS",
+                    accountId = depositAccountId,
+                )
+            )
+        dao.put(claim.copy(status = ClaimStatus.PAID, paidTransactionId = tx))
+        tx
+    }
+
+    /** Removes a claim. A paid claim's payout stays recorded in the account it landed in. */
+    suspend fun deleteClaim(claimId: String) = db.withTransaction { dao.deleteClaim(claimId) }
 
     /**
      * A pardna's throws, as the recurring payment they are. Plan, Home, the due badges and the
@@ -1388,10 +1489,21 @@ class FinanceRepository(private val db: YardDatabase) {
         changeTarget: Boolean = false,
         /** Null keeps the stored choice. */
         budgetSplit: Boolean? = null,
+        /** An emergency fund's target in months of essentials; applied with [changeTarget]. */
+        targetMonths: Int? = null,
+        /** The yearly interest rate in basis points; applied when [changeInterest] is true. */
+        interestRateBp: Int? = null,
+        changeInterest: Boolean = false,
     ) {
         val account = dao.account(id) ?: error("Account not found.")
         require(targetMinor == null || targetMinor in 0..Money.MAX_MINOR) {
             "Enter a smaller target."
+        }
+        require(targetMonths == null || targetMonths in 1..MAX_TARGET_MONTHS) {
+            "Choose 1 to $MAX_TARGET_MONTHS months."
+        }
+        require(interestRateBp == null || interestRateBp in 0..MAX_INTEREST_BP) {
+            "Enter an interest rate between 0% and 100%."
         }
         require(name.isNotBlank()) { "Enter an account name." }
         val newKind = kind ?: account.kind
@@ -1411,11 +1523,22 @@ class FinanceRepository(private val db: YardDatabase) {
                 targetMinor = if (changeTarget) targetMinor else account.targetMinor,
                 // A kind that can't fund the budget never splits income, whatever was asked.
                 budgetSplit = (budgetSplit ?: account.budgetSplit) && newKind in BUDGET_SPLIT_KINDS,
+                // Months of essentials only mean something for an emergency fund, and interest
+                // only for the kinds that earn it; other kinds drop them.
+                targetMonths =
+                    (if (changeTarget) targetMonths else account.targetMonths)?.takeIf {
+                        newKind == "EMERGENCY"
+                    },
+                interestRateBp =
+                    (if (changeInterest) interestRateBp else account.interestRateBp)?.takeIf {
+                        newKind in INTEREST_KINDS
+                    },
             )
         )
         // Terms belong to the kind that asked for them; changing the kind clears the ones that no
         // longer apply rather than leaving a loan's rate on a savings account.
         if (newKind != account.kind) clearTermsFor(id, newKind)
+        ensureSavingsAccount()
     }
 
     /** Removes the type detail that an account of [kind] has no use for. */
@@ -1483,6 +1606,7 @@ class FinanceRepository(private val db: YardDatabase) {
         // The saved payday may already have passed; it is changed through "Start a new period".
         validateProfile(edited, checkPayday = false)
         dao.put(edited)
+        ensureSavingsAccount()
     }
 
     suspend fun editRecord(
@@ -1559,6 +1683,10 @@ class FinanceRepository(private val db: YardDatabase) {
 
         /** Kinds that start with the split on. Cash and wallets opt in; a bank account starts in. */
         val SPLIT_BY_DEFAULT_KINDS = setOf("CURRENT")
+        /** Kinds that earn interest at a rate the person can set. */
+        val INTEREST_KINDS = setOf("SAVINGS", "EMERGENCY")
+        const val MAX_TARGET_MONTHS = 120
+        const val MAX_INTEREST_BP = 10_000
 
         /** Kinds whose balance is money owed rather than money held. */
         val LIABILITY_KINDS = setOf("CREDIT_CARD", "LOAN")

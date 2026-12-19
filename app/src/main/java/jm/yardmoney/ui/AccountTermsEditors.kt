@@ -276,6 +276,7 @@ internal fun PardnaPlanEditor(
 ) {
     val today = model.repo.today
     var banker by rememberSaveable { mutableStateOf(existing?.banker ?: "") }
+    var bankerPhone by rememberSaveable { mutableStateOf(existing?.bankerPhone ?: "") }
     var hand by rememberSaveable { mutableStateOf(existing?.handMinor?.let(Money::input) ?: "") }
     var frequency by rememberSaveable { mutableStateOf(existing?.frequency ?: "MONTHLY") }
     var customDays by rememberSaveable { mutableStateOf((existing?.customDays ?: 14).toString()) }
@@ -303,10 +304,10 @@ internal fun PardnaPlanEditor(
         "Pardna plan",
         "Save pardna plan",
         busy,
-        plan != null,
+        plan != null && validPhone(bankerPhone),
         {
             model.act(close) {
-                model.repo.savePardnaPlan(row.account.id, banker, requireNotNull(plan), notes)
+                model.repo.savePardnaPlan(row.account.id, banker, requireNotNull(plan), notes, bankerPhone)
             }
         },
         close,
@@ -314,6 +315,13 @@ internal fun PardnaPlanEditor(
     ) {
         MoneyEntrySection("The arrangement") {
             Field("Banker", banker) { banker = it }
+            PhoneField("Banker's phone (optional)", bankerPhone) { bankerPhone = it.take(30) }
+            if (!validPhone(bankerPhone))
+                Text(
+                    "Use digits, with spaces, dashes or brackets if you like.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             MoneyField("One hand (J$)", hand) { hand = it }
             Explain(
                 "What one hand throws each round. Everyone throws the same, and whoever's hand " +
@@ -371,4 +379,18 @@ internal fun PardnaPlanEditor(
             )
         }
     }
+}
+
+/** A phone number, with the phone keypad. */
+@Composable
+internal fun PhoneField(label: String, value: String, change: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        change,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions =
+            androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone),
+        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+    )
 }

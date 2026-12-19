@@ -50,7 +50,45 @@ internal fun AccountEditor(
     val targetMinor =
         if (target.isBlank()) null else runCatching { Money.parse(target) }.getOrNull()
     val targetValid = target.isBlank() || targetMinor != null
+    // An emergency fund can aim at months of essential spending or at a fixed amount.
+    val savedMode =
+        when (account.targetMonths) {
+            null -> if (account.targetMinor == null) "NONE" else "AMOUNT"
+            3 -> "3"
+            6 -> "6"
+            else -> "CUSTOM"
+        }
+    var targetMode by rememberSaveable { mutableStateOf(savedMode) }
+    var customMonths by rememberSaveable { mutableStateOf(account.targetMonths?.toString() ?: "") }
+    val targetMonths =
+        when (targetMode) {
+            "3" -> 3
+            "6" -> 6
+            "CUSTOM" -> customMonths.toIntOrNull()?.takeIf { it in 1..FinanceRepository.MAX_TARGET_MONTHS }
+            else -> null
+        }
+    val essentials = data?.let { essentialMonthlySpend(it, model.repo.today) }
+    var rate by rememberSaveable {
+        mutableStateOf(account.interestRateBp?.let { java.math.BigDecimal(it).movePointLeft(2).stripTrailingZeros().toPlainString() } ?: "")
+    }
+    val rateBp =
+        rate.trim().takeIf { it.isNotEmpty() }?.let {
+            runCatching { java.math.BigDecimal(it).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).intValueExact() }
+                .getOrNull()
+                ?.takeIf { bp -> bp in 0..FinanceRepository.MAX_INTEREST_BP }
+        }
+    val rateValid = rate.isBlank() || rateBp != null
+    val monthsValid = targetMode != "CUSTOM" || targetMonths != null
+    val emergencyTargetMinor =
+        when (targetMode) {
+            "NONE" -> null
+            "AMOUNT" -> targetMinor
+            else -> targetMonths?.let { m -> essentials?.let { it * m } }
+        }
     val dirty =
+        targetMode != savedMode ||
+            (targetMonths ?: -1) != (account.targetMonths ?: -1) ||
+            rateBp != account.interestRateBp ||
         name != account.name ||
             kind != account.kind ||
             openingMinor != account.openingMinor ||
@@ -61,6 +99,8 @@ internal fun AccountEditor(
         name.isNotBlank() &&
             openingMinor != null &&
             targetValid &&
+            rateValid &&
+            (kind != "EMERGENCY" || monthsValid) &&
             kind in FinanceRepository.ACCOUNT_KINDS
     // The balance preview follows the opening balance while it is being edited.
     val balancePreview = openingMinor?.let { row.balanceMinor - account.openingMinor + it }
@@ -84,9 +124,12 @@ internal fun AccountEditor(
                     included,
                     kind,
                     openingMinor ?: 0,
-                    targetMinor,
+                    if (kind == "EMERGENCY") emergencyTargetMinor else targetMinor,
                     changeTarget = true,
                     budgetSplit = splitsIncome,
+                    targetMonths = targetMonths.takeIf { kind == "EMERGENCY" && targetMode in setOf("3", "6", "CUSTOM") },
+                    interestRateBp = rateBp,
+                    changeInterest = true,
                 )
             }
         },
@@ -152,10 +195,45 @@ internal fun AccountEditor(
         }
         if (kind == "EMERGENCY")
             MoneyEntrySection("Target") {
-                MoneyField("Target (J$)", target) { target = it }
+                DropdownField(
+                    "Aim for",
+                    targetMode,
+                    linkedMapOf(
+                        "3" to "3 months of essentials",
+                        "6" to "6 months of essentials",
+                        "CUSTOM" to "Another number of months",
+                        "AMOUNT" to "A fixed amount",
+                        "NONE" to "No target",
+                    ),
+                ) {
+                    targetMode = it
+                }
+                if (targetMode == "CUSTOM")
+                    Field("Months of essentials", customMonths) { customMonths = it.filter(Char::isDigit).take(3) }
+                if (targetMode == "AMOUNT") MoneyField("Target (J$)", target) { target = it }
                 Text(
-                    "How big you want this fund to be. Leave it blank for no target.",
+                    when {
+                        targetMode == "NONE" -> "No target: the fund still shows how many months it covers."
+                        targetMode == "AMOUNT" -> "How big you want this fund to be."
+                        essentials == null ->
+                            "Essentials are your Needs spending. Record a month of it to turn months into an amount."
+                        else ->
+                            "Essentials (Needs) cost about ${Money.format(essentials)} a month" +
+                                (emergencyTargetMinor?.let { ", so the target is ${Money.format(it)}." } ?: ".")
+                    },
                     style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        if (kind in FinanceRepository.INTEREST_KINDS)
+            MoneyEntrySection("Interest") {
+                Field("Interest rate (% a year)", rate) { rate = it.filter { ch -> ch.isDigit() || ch == '.' }.take(6) }
+                Text(
+                    if (rateValid) "What the bank pays a year. Leave it blank if you don't know."
+                    else "Enter a rate between 0 and 100.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color =
+                        if (rateValid) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
                 )
             }
         MoneyEntrySection("Spending") {
@@ -195,6 +273,20 @@ internal fun AccountEditor(
                     "The amount in the account before your first YardMoney record. Changing it moves the current balance by the same amount.",
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+        MoneyEntrySection("Fix balance") {
+            Text(
+                "When the balance here doesn't match the bank or what you count, record the difference.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = { openRoute("adjust:${account.id}") },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Text(if (accountFamily(kind) == AccountFamily.INVESTMENT) "Update value" else "Fix balance")
+            }
         }
         MoneyEntrySection("Delete account") {
             Text(

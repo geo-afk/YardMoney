@@ -99,6 +99,8 @@ data class PardnaAccount(
     val drawPositions: String,
     val bankerTakesHand: Boolean,
     val notes: String,
+    /** The banker's phone number, so a throw or a hand can be chased with one tap. */
+    @ColumnInfo(defaultValue = "''") val bankerPhone: String = "",
 )
 
 fun PardnaAccount.plan() =
@@ -118,6 +120,17 @@ fun parseDrawPositions(text: String): List<Int> =
     text.split(',').mapNotNull { it.trim().toIntOrNull() }
 
 fun formatDrawPositions(positions: List<Int>): String = positions.sorted().joinToString(",")
+
+/**
+ * A phone number someone would type: blank, or 3 to 20 digits with spaces, dashes, dots or
+ * brackets between them and at most a leading +. Kept loose because local formats vary.
+ */
+fun validPhone(phone: String): Boolean {
+    val text = phone.trim()
+    if (text.isEmpty()) return true
+    if (text.length > 30 || !Regex("""\+?[0-9 ()\-.]+""").matches(text)) return false
+    return text.count { it.isDigit() } in 3..20
+}
 
 @Entity(
     tableName = "holdings",
@@ -207,6 +220,74 @@ data class InsurancePolicy(
     val notes: String = "",
 )
 
+/**
+ * A claim on an insurance account, from filing to payment. Paying it records the payout as income
+ * on an everyday account, and [paidTransactionId] points at that record.
+ */
+@Entity(
+    tableName = "insurance_claims",
+    foreignKeys =
+        [
+            ForeignKey(
+                entity = Account::class,
+                parentColumns = ["id"],
+                childColumns = ["accountId"],
+                onDelete = ForeignKey.CASCADE,
+            ),
+            ForeignKey(
+                entity = InsurancePolicy::class,
+                parentColumns = ["id"],
+                childColumns = ["policyId"],
+                onDelete = ForeignKey.SET_NULL,
+            ),
+            ForeignKey(
+                entity = MoneyTransaction::class,
+                parentColumns = ["id"],
+                childColumns = ["paidTransactionId"],
+                onDelete = ForeignKey.SET_NULL,
+            ),
+        ],
+    indices = [Index("accountId"), Index("policyId"), Index("paidTransactionId")],
+)
+data class InsuranceClaim(
+    @PrimaryKey val id: String,
+    val accountId: String,
+    val policyId: String?,
+    val filedDate: String,
+    /** What was claimed; a paid claim's payout may differ and is the linked record's amount. */
+    val amountMinor: Long,
+    /** One of [ClaimStatus]. */
+    val status: String,
+    val paidTransactionId: String? = null,
+    val notes: String = "",
+)
+
+/** Where a claim stands. Filed, then approved or denied; an approved claim is then paid. */
+object ClaimStatus {
+    const val FILED = "FILED"
+    const val APPROVED = "APPROVED"
+    const val PAID = "PAID"
+    const val DENIED = "DENIED"
+    val all = listOf(FILED, APPROVED, PAID, DENIED)
+
+    /** The statuses a claim can move to from [from]. A paid or denied claim is finished. */
+    fun next(from: String): List<String> =
+        when (from) {
+            FILED -> listOf(APPROVED, DENIED, PAID)
+            APPROVED -> listOf(PAID, DENIED)
+            else -> emptyList()
+        }
+
+    fun label(status: String) =
+        when (status) {
+            FILED -> "Filed"
+            APPROVED -> "Approved"
+            PAID -> "Paid"
+            DENIED -> "Denied"
+            else -> status
+        }
+}
+
 fun InsurancePolicy.terms() =
     PolicyTerms(
         premiumMinor,
@@ -250,7 +331,10 @@ data class AccountTypeState(
     val holdings: List<Holding> = emptyList(),
     val policies: List<InsurancePolicy> = emptyList(),
     val goalItems: List<GoalItem> = emptyList(),
+    val claims: List<InsuranceClaim> = emptyList(),
 ) {
+    fun claims(accountId: String) = claims.filter { it.accountId == accountId }
+
     fun credit(accountId: String) = credit.firstOrNull { it.accountId == accountId }
 
     fun loan(accountId: String) = loans.firstOrNull { it.accountId == accountId }

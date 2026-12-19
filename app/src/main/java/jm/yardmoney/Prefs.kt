@@ -25,6 +25,12 @@ internal object Prefs {
     const val RECEIPT_SYNC = "receiptSync"
     /** Whether a cash account's Plan shows Recurring as well as Overview. */
     const val CASH_RECURRING = "cashRecurring"
+    /** The day the last missed-throw note was posted, so it comes once a day. */
+    const val THROW_REMINDER_DAY = "throwReminderDay"
+    /** Whether a payday note reminds the person to move their savings share. */
+    const val SAVINGS_REMINDER = "savingsReminder"
+    /** The payday the last savings note was posted for. */
+    const val SAVINGS_REMINDER_DAY = "savingsReminderDay"
 
     /** How one section draws its chart. Each section keeps its own, under its own name. */
     fun chartStyle(section: String) = "chartStyle_$section"

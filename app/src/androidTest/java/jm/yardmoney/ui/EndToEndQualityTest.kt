@@ -56,7 +56,7 @@ class EndToEndQualityTest {
         compose.onNodeWithText("Make my plan").performScrollTo().performClick()
         awaitText("Wah gwaan") // Home's greeting
         compose.waitUntil(10000) { !appModelBusy() }
-        assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
+        assertEquals(250000L, app.repository.dao.readAccounts().single { it.account.kind == "CASH" }.balanceMinor)
         compose.onNodeWithText("Expense").performScrollTo().performClick() // Home quick action
         awaitText("Save expense")
         field("Amount (J$)").performScrollTo().performTextInput("garbage")
@@ -70,7 +70,7 @@ class EndToEndQualityTest {
         compose.onNodeWithText("Save expense").performClick()
         awaitText("Wah gwaan") // Home's greeting
         assertEquals(1, app.repository.dao.readTransactions().size)
-        assertEquals(248766L, app.repository.dao.readAccounts().single().balanceMinor)
+        assertEquals(248766L, app.repository.dao.readAccounts().single { it.account.kind == "CASH" }.balanceMinor)
         compose.onNodeWithContentDescription("Activity").performClick()
         compose
             .onNode(hasText("Bread 🍞 & milk") and hasClickAction())
@@ -81,7 +81,7 @@ class EndToEndQualityTest {
         app.repository.deleteTransaction(app.repository.dao.readTransactions().single().id)
         awaitText("This record is no longer available.")
         compose.onNodeWithText("OK").performClick()
-        assertEquals(250000L, app.repository.dao.readAccounts().single().balanceMinor)
+        assertEquals(250000L, app.repository.dao.readAccounts().single { it.account.kind == "CASH" }.balanceMinor)
         compose.onNodeWithContentDescription("Plan").performClick()
         compose.onNodeWithText("Recurring").performClick() // bills live on this Plan tab
         compose.onNodeWithText("Add a bill or reservation").performScrollTo().performClick()

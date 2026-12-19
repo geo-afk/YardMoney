@@ -80,7 +80,7 @@ internal data class AccountExperience(
     val family: AccountFamily,
     val features: Set<AccountFeature>,
     val budgetRole: BudgetRole,
-    /** Slots 1–5, in order. Slot 1 is always the account's home and slot 5 always More. */
+    /** The slots, in order: the account's home first and More last, up to five in all. */
     val tabs: List<ExperienceTab>,
     /** Pages offered on the bar's second page. */
     val moreTabs: List<String>,
@@ -100,6 +100,15 @@ private fun experience(
     helper: ExperienceTab,
     moreTabs: List<String> = listOf("Search", "Accounts"),
 ) = AccountExperience(family, features, role, listOf(home, records, tool, helper, more), moreTabs)
+
+/** A bar with fewer slots, for an account that has only a few things to show. */
+private fun compact(
+    family: AccountFamily,
+    role: BudgetRole,
+    features: Set<AccountFeature>,
+    middle: List<ExperienceTab>,
+    moreTabs: List<String> = listOf("Search", "Accounts"),
+) = AccountExperience(family, features, role, listOf(home) + middle + more, moreTabs)
 
 private fun everyday(family: AccountFamily) =
     experience(
@@ -125,15 +134,14 @@ private val experiences: Map<AccountFamily, AccountExperience> =
         // Cash keeps a bank account's bar and tools, with a home of its own (Purchase, Pay a bill,
         // Add cash, Cash out, Statement) and a Plan that shows only what cash needs; see planTabs.
         AccountFamily.CASH to everyday(AccountFamily.CASH),
+        // Savings is about where the money is and what it is for, so its home shows every place
+        // savings sit and Goals holds every goal; records stay in Search.
         AccountFamily.SAVINGS to
-            experience(
+            compact(
                 AccountFamily.SAVINGS,
                 BudgetRole.RECEIVES_SAVINGS,
                 setOf(AccountFeature.GOALS, AccountFeature.STATEMENTS),
-                ExperienceTab("Activity", "Activity"),
-                // One Goals page holds every goal, the things being saved up to buy included.
-                ExperienceTab("Goals", "Goals"),
-                ExperienceTab("Insights", "Insights"),
+                listOf(ExperienceTab("Goals", "Goals"), ExperienceTab("Insights", "Insights")),
             ),
         AccountFamily.EMERGENCY to
             experience(
@@ -174,14 +182,13 @@ private val experiences: Map<AccountFamily, AccountExperience> =
                 ExperienceTab("Payoff", "Payoff"),
                 ExperienceTab("Insights", "Insights"),
             ),
+        // A pardna is throws in and a hand out: its bar is the throws and the hands.
         AccountFamily.PARDNA to
-            experience(
+            compact(
                 AccountFamily.PARDNA,
                 BudgetRole.RECEIVES_SAVINGS,
                 setOf(AccountFeature.PARDNA_CYCLE, AccountFeature.GOALS),
-                ExperienceTab("Throws", "Activity"),
-                ExperienceTab("Hands", "Hands"),
-                ExperienceTab("Goals", "Goals"),
+                listOf(ExperienceTab("Throws", "Activity"), ExperienceTab("Hands", "Hands")),
             ),
         AccountFamily.INVESTMENT to
             experience(

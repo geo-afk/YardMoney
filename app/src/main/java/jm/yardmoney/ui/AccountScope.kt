@@ -23,7 +23,9 @@ internal fun policyPayments(data: FinanceSnapshot, accountId: String): Set<Strin
             }
             .map { it.commitment.id }
             .toSet()
-    return data.settlements.filter { it.commitmentId in owed }.map { it.transactionId }.toSet()
+    // Claim payouts land in a bank account too, and are linked from the claim they paid.
+    val claims = data.accountTypes.claims(accountId).mapNotNull { it.paidTransactionId }
+    return data.settlements.filter { it.commitmentId in owed }.map { it.transactionId }.toSet() + claims
 }
 
 // A single projection feeds every destination, so account filters cannot drift between charts and
@@ -44,8 +46,14 @@ internal fun scopedFinance(data: FinanceSnapshot, accountId: String?): FinanceSn
             data.ledger.copy(
                 accounts = data.ledger.accounts.filter { it.account.id == accountId },
                 transactions = data.ledger.transactions.filter { it.id in ids },
+                // A pardna's throws are its own series even though no account pays them yet.
                 commitments =
-                    data.ledger.commitments.filter { it.commitment.accountId == accountId },
+                    data.ledger.commitments.filter {
+                        it.commitment.accountId == accountId ||
+                            it.commitment.occurrenceKey.startsWith(
+                                "${FinanceRepository.pardnaTemplateId(accountId)}@"
+                            )
+                    },
                 goals =
                     data.ledger.goals
                         .filter { it.goal.id in goalIds }

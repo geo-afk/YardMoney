@@ -43,6 +43,10 @@ class MigrationPathsTest {
                 1 to 9,
                 6 to 9,
                 8 to 9,
+                1 to 11,
+                8 to 11,
+                9 to 11,
+                10 to 11,
             )) {
             val name = "quality-migration-$from-$to-${System.nanoTime()}"
             try {
@@ -151,11 +155,53 @@ class MigrationPathsTest {
                                 }
                             }
                     }
+                    if (to >= 11) {
+                        // No account had a month target or a rate before they could be set, and
+                        // claims arrive as an empty table.
+                        db.query("SELECT targetMonths,interestRateBp FROM accounts WHERE id='cash'")
+                            .use { c ->
+                                assertTrue(c.moveToFirst())
+                                assertTrue(c.isNull(0))
+                                assertTrue(c.isNull(1))
+                            }
+                        db.query("SELECT COUNT(*) FROM insurance_claims").use { c ->
+                            assertTrue(c.moveToFirst())
+                            assertEquals(0, c.getInt(0))
+                        }
+                    }
                     db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
                 }
             } finally {
                 context.deleteDatabase(name)
             }
+        }
+    }
+
+    @Test
+    fun aPardnaPlanKeepsEverythingAndGainsAnEmptyBankerPhone() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "quality-migration-pardna-${System.nanoTime()}"
+        try {
+            helper.createDatabase(name, 10).use { db ->
+                db.execSQL(
+                    "INSERT INTO accounts (id,name,kind,openingMinor,included,targetMinor,budgetSplit) VALUES ('pardna','Pardna','PARDNA',0,0,NULL,0)"
+                )
+                db.execSQL(
+                    "INSERT INTO pardna_plans (accountId,banker,handMinor,frequency,customDays,startDate,hands,handsHeld,drawPositions,bankerTakesHand,notes) VALUES ('pardna','Miss Joy',500000,'WEEKLY',1,'2026-09-01',10,1,'4',0,'Church')"
+                )
+            }
+            helper.runMigrationsAndValidate(name, 11, true, YardDatabase.MIGRATION_10_11).use { db ->
+                db.query("SELECT banker,handMinor,drawPositions,notes,bankerPhone FROM pardna_plans").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("Miss Joy", c.getString(0))
+                    assertEquals(500000L, c.getLong(1))
+                    assertEquals("4", c.getString(2))
+                    assertEquals("Church", c.getString(3))
+                    assertEquals("", c.getString(4))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 }

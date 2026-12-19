@@ -286,10 +286,14 @@ class AccountRulesTest {
     }
 
     @Test
-    fun aPardnaRecordsIncomeRefundsAndExpensesToo() {
+    fun aPardnaRecordsOnlyItsThrowsAndItsHand() {
         val labels =
             recordChoices(snapshot(listOf(AccountBalance(pardnaAccount, 0))), "pardna", today).map { it.label }
-        assertTrue(labels.containsAll(listOf("Throw", "Income", "Refund", "Expense", "Fix balance")))
+        // No plan yet, so no hand is due: a throw is all there is to record.
+        assertEquals(listOf("Throw"), labels)
+        val planned =
+            snapshot(listOf(AccountBalance(pardnaAccount, 0)), types = AccountTypeState(pardnas = listOf(pardnaPlan())))
+        assertEquals(listOf("Throw", "Draw my hand"), recordChoices(planned, "pardna", today).map { it.label })
     }
 
     @Test
@@ -350,8 +354,12 @@ class AccountRulesTest {
         assertTrue(hasAccountHome("CASH"))
         assertTrue(hasAccountHome("SAVINGS"))
         assertEquals(
-            listOf("Home", "Activity", "Goals", "Insights", "More"),
+            listOf("Home", "Goals", "Insights", "More"),
             accountExperience("SAVINGS").tabs.map { it.destination },
+        )
+        assertEquals(
+            listOf("Home", "Throws", "Hands", "More"),
+            accountExperience("PARDNA").tabs.map { it.label },
         )
     }
 }
