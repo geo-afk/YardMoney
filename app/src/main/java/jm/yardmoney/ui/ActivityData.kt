@@ -309,12 +309,36 @@ internal fun activityTabs(kind: String?, receivesPay: Boolean = false): List<Act
     }
 
 /**
- * The tabs for what [data] shows: one account's own, or the everyday five for all accounts. Pay
- * "lands" in a cash account when it is the chosen income account.
+ * The tabs for what [data] shows: the chosen account's own, or the everyday five when [scope] is
+ * null ("All accounts", even when there is only one account). Pay "lands" in a cash account when it
+ * is the chosen income account.
  */
-internal fun activityTabs(data: jm.yardmoney.data.FinanceSnapshot): List<ActivityTab> {
-    val one = data.ledger.accounts.singleOrNull()?.account
+internal fun activityTabs(
+    data: jm.yardmoney.data.FinanceSnapshot,
+    scope: String?,
+): List<ActivityTab> {
+    val one = scope?.let { id -> data.ledger.accounts.find { it.account.id == id }?.account }
     return activityTabs(one?.kind, one != null && data.ledger.profile?.incomeAccountId == one.id)
+}
+
+/**
+ * The sign one row shows. A tab of one direction gives its own; a mixed tab, such as an emergency
+ * fund's Activity, reads which way the money moved on the account in view.
+ */
+internal fun activityRowSign(
+    tab: ActivityTab,
+    tx: MoneyTransaction,
+    accountId: String?,
+    entries: List<jm.yardmoney.data.AccountEntry>,
+): String {
+    if (tab.key != ActivityTabKeys.ALL) return tab.sign
+    val signed =
+        entries.filter { it.transactionId == tx.id && it.accountId == accountId }.sumOf { it.signedMinor }
+    return when {
+        signed > 0 -> "+"
+        signed < 0 -> "−"
+        else -> ""
+    }
 }
 
 /**
@@ -346,10 +370,11 @@ internal fun activityTabRecords(
     key: String,
     from: LocalDate,
     to: LocalDate,
+    /** The account in view; null for all accounts. */
+    accountId: String?,
 ): List<MoneyTransaction> {
     val first = from.toString()
     val last = to.toString()
-    val accountId = data.ledger.accounts.singleOrNull()?.account?.id
     val entries = data.accountEntries.groupBy { it.transactionId }
     return data.ledger.transactions
         .filter { it.date >= first && it.date <= last && activityMatches(key, it, accountId, entries) }

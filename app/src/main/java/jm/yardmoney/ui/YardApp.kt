@@ -517,7 +517,7 @@ private fun MainPages(
                                     AccountHome(data, view, model.repo.today, ::openPage)
                                 else DashboardPage(view, model.repo.today, scope, ::openPage)
                             "Activity" ->
-                                ActivityPage(view, model.repo.today, ::openPage) { draftId = it }
+                                ActivityPage(view, model.repo.today, ::openPage, { draftId = it }, scope)
                             "Plan" ->
                                 key(planJump) {
                                     PlanPage(view, model.repo.today, scope, ::openPage, planTab) {

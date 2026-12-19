@@ -78,9 +78,12 @@ class ActivityTabsTest {
             listOf("Expenses", "Transfers", "Deposits", "Add cash", "Refunds", "Adjustments"),
             activityTabs("CASH").map { it.label },
         )
-        assertTrue("Income" in activityTabs("CASH", receivesPay = true).map { it.label })
+        val paid = listOf("Expenses", "Transfers", "Deposits", "Income", "Refunds", "Adjustments")
+        assertEquals(paid, activityTabs("CASH", receivesPay = true).map { it.label })
         val data = snapshot(listOf(cash), emptyList(), emptyList(), incomeAccountId = "cash")
-        assertTrue("Income" in activityTabs(data).map { it.label })
+        assertEquals(paid, activityTabs(data, "cash").map { it.label })
+        // All accounts keeps the five record kinds, even with only one account.
+        assertEquals(recordKinds.values.toList(), activityTabs(data, null).map { it.label })
     }
 
     @Test
@@ -98,18 +101,23 @@ class ActivityTabsTest {
         val all = snapshot(listOf(bank, saving), rows, entries)
         val savings = scopedFinance(all, "saving")
         val from = today.minusDays(30)
-        assertEquals(listOf("in"), activityTabRecords(savings, "DEPOSIT", from, today).map { it.id })
+        assertEquals(listOf("in"), activityTabRecords(savings, "DEPOSIT", from, today, "saving").map { it.id })
         assertEquals(
             listOf("out"),
-            activityTabRecords(savings, "WITHDRAWAL", from, today).map { it.id },
+            activityTabRecords(savings, "WITHDRAWAL", from, today, "saving").map { it.id },
         )
         assertEquals(
             listOf("interest"),
-            activityTabRecords(savings, "INCOME", from, today).map { it.id },
+            activityTabRecords(savings, "INCOME", from, today, "saving").map { it.id },
         )
         // From the bank's side the same transfers run the other way.
         val bankView = scopedFinance(all, "bank")
-        assertEquals(listOf("out"), activityTabRecords(bankView, "DEPOSIT", from, today).map { it.id })
-        assertEquals(3, activityTabRecords(savings, "ALL", from, today).size)
+        assertEquals(listOf("out"), activityTabRecords(bankView, "DEPOSIT", from, today, "bank").map { it.id })
+        assertEquals(3, activityTabRecords(savings, "ALL", from, today, "saving").size)
+        // A mixed tab signs each row by which way the money moved on the account in view.
+        val mixed = ActivityTab("ALL", "Activity")
+        assertEquals("+", activityRowSign(mixed, rows[0], "saving", entries))
+        assertEquals("−", activityRowSign(mixed, rows[1], "saving", entries))
+        assertEquals("−", activityRowSign(ActivityTab("EXPENSE", "Expenses", "−"), rows[0], "saving", entries))
     }
 }

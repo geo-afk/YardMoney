@@ -37,13 +37,15 @@ internal fun ActivityPage(
     today: LocalDate,
     open: (String) -> Unit,
     draft: (String) -> Unit,
+    /** The account in view, or null for all accounts. */
+    scope: String? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val start = LocalDate.parse(requireNotNull(data.ledger.profile).periodStart)
     // The tabs this account shows; the page opens on the first. A tab saved for another account,
     // or by an older version, falls back to it.
-    val tabs = remember(data.ledger.accounts, data.ledger.profile) { activityTabs(data) }
-    var savedKind by rememberSaveable { mutableStateOf(tabs.first().key) }
+    val tabs = remember(data.ledger.accounts, data.ledger.profile, scope) { activityTabs(data, scope) }
+    var savedKind by rememberSaveable(scope) { mutableStateOf(tabs.first().key) }
     val kind = savedKind.takeIf { saved -> tabs.any { it.key == saved } } ?: tabs.first().key
     val currentTab = tabs.first { it.key == kind }
     var savedRange by rememberSaveable { mutableStateOf("PERIOD") }
@@ -60,8 +62,8 @@ internal fun ActivityPage(
     var pickingDates by rememberSaveable { mutableStateOf(false) }
     var receiptsOpen by rememberSaveable { mutableStateOf(false) }
     val earliest =
-        remember(data, kind) {
-            activityTabRecords(data, kind, LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31))
+        remember(data, kind, scope) {
+            activityTabRecords(data, kind, LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31), scope)
                 .minOfOrNull { it.date }
                 ?.let(LocalDate::parse)
         }
@@ -81,7 +83,7 @@ internal fun ActivityPage(
         (tx.description + " " + tx.category + " " + tx.date).contains(query.trim(), true)
     val records =
         remember(data, kind, window, query) {
-            activityTabRecords(data, kind, window.from, window.seen).filter(::matches)
+            activityTabRecords(data, kind, window.from, window.seen, scope).filter(::matches)
         }
     val bins =
         remember(records, window) {
@@ -100,7 +102,7 @@ internal fun ActivityPage(
             val wholeFrom = prior.first
             val wholeTo = window.from.minusDays(1)
             val rows =
-                activityTabRecords(data, kind, wholeFrom, wholeTo).filter(::matches)
+                activityTabRecords(data, kind, wholeFrom, wholeTo, scope).filter(::matches)
             if (rows.isEmpty()) null to null
             else {
                 val wholeBins =
@@ -268,7 +270,8 @@ internal fun ActivityPage(
                         listOf(tx.category, accounts)
                             .filter { it.isNotBlank() }
                             .joinToString(" · "),
-                        currentTab.sign + Money.format(tx.amountMinor),
+                        activityRowSign(currentTab, tx, scope, data.accountEntries) +
+                            Money.format(tx.amountMinor),
                         categoryIdentity(tx.category).icon,
                         when {
                             tx.category.contains("grocer", true) ->
