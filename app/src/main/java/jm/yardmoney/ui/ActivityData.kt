@@ -239,7 +239,14 @@ private val everydayTabs = recordKinds.map { (key, label) -> tab(key, label) }
  * "All accounts". [receivesPay] is true when pay is set to land in this account, so a cash account
  * calls its income Income rather than Add cash.
  */
-internal fun activityTabs(kind: String?, receivesPay: Boolean = false): List<ActivityTab> =
+internal fun activityTabs(
+    kind: String?,
+    receivesPay: Boolean = false,
+    /** True when interest has been recorded, so an emergency fund shows an Interest tab. */
+    hasInterest: Boolean = false,
+    /** True when a policy builds cash value, the only thing an insurance adjustment changes. */
+    cashValue: Boolean = false,
+): List<ActivityTab> =
     when (kind?.let(::accountFamily)) {
         null,
         AccountFamily.EVERYDAY -> everydayTabs
@@ -259,19 +266,18 @@ internal fun activityTabs(kind: String?, receivesPay: Boolean = false): List<Act
                 tab("INCOME", "Interest"),
                 tab("ADJUSTMENT", "Adjustments"),
             )
+        // An emergency fund only fills up and is drawn on; interest shows once some is recorded.
         AccountFamily.EMERGENCY ->
-            listOf(
-                tab(ActivityTabKeys.ALL, "Activity"),
-                tab("INCOME", "Income"),
-                tab("ADJUSTMENT", "Adjustments"),
+            listOfNotNull(
+                tab(ActivityTabKeys.DEPOSIT, "Top-ups"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Emergencies used"),
+                tab("INCOME", "Interest").takeIf { hasInterest },
             )
+        // A pardna takes throws and pays out a hand; nothing else moves through it.
         AccountFamily.PARDNA ->
             listOf(
                 tab(ActivityTabKeys.DEPOSIT, "Throws"),
-                tab(ActivityTabKeys.WITHDRAWAL, "Payouts"),
-                tab("INCOME", "Income"),
-                tab("REFUND", "Refunds"),
-                tab("EXPENSE", "Expenses"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Payout"),
             )
         AccountFamily.CARD ->
             listOf(
@@ -291,20 +297,20 @@ internal fun activityTabs(kind: String?, receivesPay: Boolean = false): List<Act
                 tab(ActivityTabKeys.DEPOSIT, "Contributions"),
                 tab("INCOME", "Dividends"),
                 tab(ActivityTabKeys.WITHDRAWAL, "Withdrawals"),
-                tab("ADJUSTMENT", "Adjustments"),
+                // An investment's adjustment is a change in what it is worth.
+                tab("ADJUSTMENT", "Value updates"),
             )
         AccountFamily.BOND ->
             listOf(
                 tab("INCOME", "Coupons"),
                 tab(ActivityTabKeys.DEPOSIT, "Bought"),
-                tab(ActivityTabKeys.WITHDRAWAL, "Paid out"),
-                tab("ADJUSTMENT", "Adjustments"),
+                tab(ActivityTabKeys.WITHDRAWAL, "Matured or sold"),
             )
         AccountFamily.INSURANCE ->
-            listOf(
+            listOfNotNull(
                 tab("EXPENSE", "Premiums"),
                 tab("INCOME", "Claims"),
-                tab("ADJUSTMENT", "Adjustments"),
+                tab("ADJUSTMENT", "Adjustments").takeIf { cashValue },
             )
     }
 
@@ -318,7 +324,14 @@ internal fun activityTabs(
     scope: String?,
 ): List<ActivityTab> {
     val one = scope?.let { id -> data.ledger.accounts.find { it.account.id == id }?.account }
-    return activityTabs(one?.kind, one != null && data.ledger.profile?.incomeAccountId == one.id)
+        ?: return activityTabs(null)
+    val income = data.ledger.transactions.filter { it.kind == "INCOME" }.map { it.id }.toSet()
+    return activityTabs(
+        one.kind,
+        receivesPay = data.ledger.profile?.incomeAccountId == one.id,
+        hasInterest = data.accountEntries.any { it.accountId == one.id && it.transactionId in income },
+        cashValue = buildsCashValue(data, one.id),
+    )
 }
 
 /**

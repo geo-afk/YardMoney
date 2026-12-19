@@ -77,6 +77,25 @@ class BillReminder(context: Context, parameters: WorkerParameters) :
                     )
                 prefs.edit().putString(Prefs.REMINDER_DAY, day).apply()
             }
+            // A pardna throw due today or already missed gets its own note, once a day. Like the
+            // bill note it names no amount and no banker.
+            val throwDue =
+                app.repository.dao.commitments().first().any {
+                    it.remainingMinor > 0 &&
+                        it.commitment.occurrenceKey.startsWith("pardna:") &&
+                        it.commitment.dueDate?.let(LocalDate::parse)?.let { date ->
+                            date <= app.repository.today
+                        } == true
+                }
+            if (throwDue && prefs.getString(Prefs.THROW_REMINDER_DAY, null) != day) {
+                notify(
+                    applicationContext,
+                    2002,
+                    "Pardna throw due",
+                    "A pardna throw is due or past due. Record it when you've thrown.",
+                )
+                prefs.edit().putString(Prefs.THROW_REMINDER_DAY, day).apply()
+            }
             Result.success()
         } catch (e: CancellationException) {
             throw e
@@ -88,6 +107,39 @@ class BillReminder(context: Context, parameters: WorkerParameters) :
     }
 
     companion object {
+        /** Posts a private note on the bills channel that opens the app. */
+        internal fun notify(context: Context, id: Int, title: String, text: String) {
+            context
+                .getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(
+                    NotificationChannel(
+                        "bills",
+                        context.getString(R.string.reminder_channel),
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    )
+                )
+            val intent =
+                android.app.PendingIntent.getActivity(
+                    context,
+                    id,
+                    android.content.Intent(context, jm.yardmoney.MainActivity::class.java),
+                    android.app.PendingIntent.FLAG_IMMUTABLE or
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            NotificationManagerCompat.from(context)
+                .notify(
+                    id,
+                    NotificationCompat.Builder(context, "bills")
+                        .setSmallIcon(R.drawable.ic_stat_bills)
+                        .setContentTitle(title)
+                        .setContentText(text)
+                        .setContentIntent(intent)
+                        .setAutoCancel(true)
+                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                        .build(),
+                )
+        }
+
         fun setEnabled(context: Context, enabled: Boolean) {
             context.appearancePrefs().edit().putBoolean(Prefs.REMINDERS, enabled).apply()
             val manager = WorkManager.getInstance(context)
@@ -100,6 +152,7 @@ class BillReminder(context: Context, parameters: WorkerParameters) :
             else {
                 manager.cancelUniqueWork("bill-reminders")
                 NotificationManagerCompat.from(context).cancel(2001)
+                NotificationManagerCompat.from(context).cancel(2002)
             }
         }
     }

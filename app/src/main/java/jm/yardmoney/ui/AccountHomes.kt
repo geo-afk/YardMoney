@@ -82,13 +82,16 @@ internal fun AccountHome(
         }
         when (family) {
             AccountFamily.SAVINGS -> {
-                LinkedSavingsCard(all, row, today, open)
-                SavingsShare(all, today, open)
-                AccountGoals(all, view, account.id, today, open)
+                SavingsPlacesCard(all, today, open)
+                SavingsFeedsCard(all, account.id, open)
+                SavingsDatesCard(all, account.id, today)
+                SavingsGoalsCard(all, view, account.id, today, open)
+                InterestCard(all, row, today, open)
             }
             AccountFamily.EMERGENCY -> {
-                AccountTypeDetail(view, row, today, open)
+                EmergencyRefillCard(all, row, today)
                 EmergencyTopUp(all, row, today)
+                InterestCard(all, row, today, open)
             }
             AccountFamily.CARD -> {
                 AccountTypeDetail(view, row, today, open)
@@ -99,15 +102,24 @@ internal fun AccountHome(
                 AccountTypeDetail(view, row, today, open)
             }
             AccountFamily.PARDNA -> {
+                PardnaMissedCard(all, row, today, open)
                 PardnaPayoutCard(all, row, today, open)
+                PardnaBankerCard(all, row)
                 PardnaRounds(all, row, today)
                 AccountTypeDetail(view, row, today, open)
+            }
+            AccountFamily.INSURANCE -> {
+                AccountTypeDetail(view, row, today, open)
+                ClaimsSection(all, account.id, open)
             }
             else -> AccountTypeDetail(view, row, today, open)
         }
         if (family != AccountFamily.SAVINGS && family != AccountFamily.EMERGENCY)
             AccountSchedule(all, account.id, today, open, "Coming up")
-        val recent = view.ledger.transactions.sortedByDescending { it.date }.take(5)
+        // A savings home is about where the money is; its records stay in Search.
+        val recent =
+            if (family == AccountFamily.SAVINGS) emptyList()
+            else view.ledger.transactions.sortedByDescending { it.date }.take(5)
         if (recent.isNotEmpty()) {
             HomeSectionTitle("Latest", "${view.ledger.transactions.size} records")
             TransactionRows(recent, view) { open("editTx:$it") }
@@ -163,33 +175,31 @@ internal fun accountHero(
     val types = all.accountTypes
     return when (accountFamily(account.kind)) {
         AccountFamily.SAVINGS -> {
-            val monthStart = today.withDayOfMonth(1).toString()
-            val thisMonth =
-                view.ledger.transactions.filter { it.date >= monthStart }.map { it.id }.toSet()
-            val month =
-                Money.sum(
-                    all.accountEntries
-                        .filter { it.accountId == account.id && it.transactionId in thisMonth }
-                        .map { it.signedMinor }
-                )
+            val breakdown = savingsBreakdown(all, today)
+            val places = breakdown.places.size
             AccountHero(
-                "Saved",
-                Money.format(row.balanceMinor),
-                (if (month >= 0) "+" else "−") +
-                    Money.format(kotlin.math.abs(month)) +
-                    " this month",
+                "Total savings",
+                Money.format(breakdown.totalMinor),
+                "Across $places ${if (places == 1) "place" else "places"}" +
+                    if (breakdown.separate.isNotEmpty()) " · emergency fund and pardna kept apart"
+                    else "",
             )
         }
         AccountFamily.EMERGENCY -> {
-            val monthly = averageMonthlySpend(all, today)
-            val covered = SavingsTargets.monthsCoveredTenths(row.balanceMinor, monthly)
-            val target = account.targetMinor
+            // Measured against essentials (Needs), since that is what the fund has to carry.
+            val essentials = essentialMonthlySpend(all, today)
+            val covered = monthsCoveredTenths(row.balanceMinor, essentials)
+            val target = emergencyTarget(row, essentials)
             AccountHero(
                 "If income stopped, this covers",
                 covered?.let { "${it / 10}.${it % 10} months" } ?: Money.format(row.balanceMinor),
                 listOfNotNull(
                         Money.format(row.balanceMinor) + " set aside",
-                        target?.let { "target ${Money.format(it)}" },
+                        essentials?.let { "essentials ${Money.format(it)} a month" },
+                        target?.let {
+                            "target ${Money.format(it)}" +
+                                (account.targetMonths?.let { m -> " ($m months)" } ?: "")
+                        },
                     )
                     .joinToString(" · "),
                 target?.takeIf { it > 0 }?.let { row.balanceMinor.toFloat() / it },
@@ -349,7 +359,7 @@ internal fun accountActions(
         AccountFamily.EMERGENCY ->
             listOf(
                 AccountAction("Top up", Icons.Default.Savings, "record:DEPOSIT"),
-                AccountAction("I used some", Icons.Default.NorthEast, "record:TRANSFER"),
+                AccountAction("I used some", Icons.Default.NorthEast, "emergencyUse"),
                 AccountAction("Target", Icons.Default.TrackChanges, "editAccount:$id"),
                 statement,
             )
@@ -615,7 +625,7 @@ private fun AccountGoals(
 /** What reaching the emergency target takes each month, at the person's own spending. */
 @Composable
 private fun EmergencyTopUp(all: FinanceSnapshot, row: AccountBalance, today: LocalDate) {
-    val target = row.account.targetMinor ?: return
+    val target = emergencyTarget(row, essentialMonthlySpend(all, today)) ?: return
     val left = target - row.balanceMinor
     if (left <= 0) {
         HomePanel {
