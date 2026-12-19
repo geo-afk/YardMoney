@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -43,6 +44,8 @@ internal fun MoneyField(
     label: String,
     value: String,
     prominent: Boolean = false,
+    /** For the main amount on a record: asked above it in place of the label, centred. */
+    question: String? = null,
     change: (String) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -50,11 +53,20 @@ internal fun MoneyField(
     val valid = raw.isEmpty() || Regex("-?[0-9]*(?:\\.[0-9]{0,2})?").matches(raw)
     LaunchedEffect(value) { if (raw != value && valid) change(raw) }
     // The primary amount keeps its currency and placeholder visible before the first tap.
-    if (prominent) Text(label.replace(" (J$)", ""), style = MaterialTheme.typography.titleMedium)
+    if (prominent)
+        Text(
+            question ?: label.replace(" (J$)", ""),
+            Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = if (question != null) TextAlign.Center else TextAlign.Start,
+        )
     OutlinedTextField(
         value = raw,
         textStyle =
-            if (prominent) MaterialTheme.typography.displaySmall
+            if (prominent)
+                MaterialTheme.typography.displaySmall.copy(
+                    textAlign = if (question != null) TextAlign.Center else TextAlign.Start
+                )
             else MaterialTheme.typography.bodyLarge,
         onValueChange = { change(InputFormat.currencyText(it)) },
         label =
@@ -128,7 +140,7 @@ internal fun NumberField(label: String, value: String, change: (String) -> Unit)
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 internal fun DateDropdown(
     label: String,
     value: String,
@@ -144,22 +156,50 @@ internal fun DateDropdown(
         selected?.format(DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH))
             ?: if (optional) "No date selected" else "Choose date"
     val cleanLabel = label.substringBefore(" (YYYY")
+    // Records are nearly always from today or yesterday, so those are one tap; any other day
+    // opens the calendar. Dates ahead (paydays, due dates) keep the calendar alone.
+    val yesterday = today.minusDays(1)
+    val quick =
+        !optional && window.allows(today, today) && window.allows(yesterday, today)
+    val other = selected != null && selected != today && selected != yesterday
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(cleanLabel, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton(
-            onClick = { expanded = !expanded },
-            enabled = !LocalSaving.current,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = MaterialTheme.shapes.small,
-        ) {
-            Icon(Icons.Default.CalendarToday, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(display, Modifier.weight(1f))
-            Icon(
-                Icons.Default.ExpandMore,
-                if (expanded) "Close date selector" else "Open date selector",
-            )
+        val pickButton: @Composable (Modifier) -> Unit = { modifier ->
+            OutlinedButton(
+                onClick = { expanded = !expanded },
+                enabled = !LocalSaving.current,
+                modifier = modifier.heightIn(min = if (quick) 48.dp else 56.dp),
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Icon(Icons.Default.CalendarToday, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(if (quick) 8.dp else 12.dp))
+                Text(
+                    if (quick && !other) "Pick a date" else display,
+                    Modifier.weight(1f, fill = !quick),
+                )
+                Icon(
+                    Icons.Default.ExpandMore,
+                    if (expanded) "Close date selector" else "Open date selector",
+                )
+            }
         }
+        if (quick)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf(today to "Today", yesterday to "Yesterday").forEach { (day, name) ->
+                    FilterChip(
+                        selected = selected == day,
+                        onClick = { change(day.toString()) },
+                        enabled = !LocalSaving.current,
+                        label = { Text(name) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                }
+                pickButton(Modifier)
+            }
+        else pickButton(Modifier.fillMaxWidth())
         if (optional)
             Text(
                 "Optional. Clear the date to leave it unscheduled.",

@@ -380,6 +380,8 @@ internal fun MoneyEntrySheet(
     dirty: Boolean = true,
     keyValue: String = "",
     feedback: @Composable () -> Unit = {},
+    /** One line pinned above Save saying where things stand once this is saved. */
+    afterThis: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     StagedEditSheet(
@@ -390,6 +392,30 @@ internal fun MoneyEntrySheet(
         close,
         actions = {
             feedback()
+            if (!afterThis.isNullOrBlank())
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().testTag("after-this"),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "After this",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            afterThis,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             Button(
                 onClick = save,
                 enabled = !busy && canSave,
