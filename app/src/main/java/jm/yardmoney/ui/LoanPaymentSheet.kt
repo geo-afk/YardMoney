@@ -113,6 +113,14 @@ internal fun LiabilityPaymentSheet(
             from.isNotBlank() &&
             from != liability.account.id &&
             runCatching { LocalDate.parse(date) <= today }.getOrDefault(false)
+    val isCard = liability.account.kind == "CREDIT_CARD"
+    val baseInstalment =
+        loanTerms?.let { it.instalmentMinor.takeIf { v -> v > 0 } ?: LoanMath.instalmentMinor(it) }
+    // What paying a little more each time would do: worked out from the loan's own terms.
+    val baseline =
+        remember(outstanding, loanTerms, today) {
+            loanTerms?.let { runCatching { LoanMath.project(outstanding, it, today) }.getOrNull() }
+        }
     MoneyEntrySheet(
         commitment?.name ?: liability.account.name,
         "Record payment",
@@ -139,21 +147,69 @@ internal fun LiabilityPaymentSheet(
         close,
         keyValue = total,
         dirty = total != (scheduled.takeIf { it > 0 }?.let(Money::input) ?: ""),
+        afterThis =
+            principalMinor?.takeIf { totalMinor != null && totalMinor > 0 }?.let {
+                "Owed ${Money.format(outstanding)} → ${Money.format((outstanding - it).coerceAtLeast(0))}"
+            },
     ) {
-        MoneyEntrySection("Still outstanding") {
-            Text(Money.format(outstanding), style = MaterialTheme.typography.headlineMedium)
-            reserved?.let {
-                Hint("${Money.format(it)} was reserved for this payment.")
+        RecordAmountHeader(
+            "REPAYMENT",
+            if (isCard) "Pay the card" else "Loan repayment",
+            liability.account.name,
+            liability.account.kind,
+            total,
+            subline =
+                listOfNotNull(
+                        commitment?.dueDate?.let { "Due ${readableDate(it)}" },
+                        reserved?.let { "${Money.format(it)} set aside" }
+                            ?: scheduled.takeIf { it > 0 }?.let {
+                                if (isCard) "Minimum ${Money.format(it)}" else "Your usual payment"
+                            },
+                        "${Money.format(outstanding)} owed",
+                    )
+                    .joinToString(" · "),
+            label = "Amount paid (J$)",
+        ) {
+            total = it
+        }
+        if (suggested != null && totalMinor != null && totalMinor > 0) {
+            val tokens = yardColors()
+            MoneyEntrySection("How it splits") {
+                ShareBar(
+                    listOf(
+                        Triple("Interest", interestMinor ?: suggested.interestMinor, tokens.overdue),
+                        Triple(
+                            if (isCard) "Off the card" else "Off the loan",
+                            principalMinor ?: suggested.principalMinor,
+                            tokens.moneyIn,
+                        ),
+                    )
+                )
+                if (suggested.overpaymentMinor > 0 && !overrideSplit)
+                    Hint(
+                        "${Money.format(suggested.overpaymentMinor)} is more than is owed. Reduce the " +
+                            "amount, or it will be recorded against the balance all the same."
+                    )
+                Hint(
+                    if (loanTerms != null)
+                        "Worked out from this loan's rate: the interest for one period on what is " +
+                            "still owed, with the rest reducing the debt."
+                    else if (cardTerms != null)
+                        "Worked out from the card's rate: a month's interest on what is owed, with " +
+                            "the rest reducing the balance."
+                    else "With no rate recorded, the whole payment reduces the balance."
+                )
+                Tick("Enter the interest myself", overrideSplit) { chosen ->
+                    overrideSplit = chosen
+                    if (chosen) interestEntry = Money.input(suggested.interestMinor)
+                }
+                if (overrideSplit) {
+                    MoneyField("Interest charged (J$)", interestEntry) { interestEntry = it }
+                    Hint("Take it from your statement. The rest of the payment reduces the balance.")
+                }
             }
         }
-        MoneyEntrySection("What you are paying") {
-            MoneyField("Amount paid (J$)", total, prominent = true) { total = it }
-            Hint(
-                "Enter what you actually paid. It does not have to match the scheduled amount: " +
-                    "pay more and the extra is ordinary spending, pay less and the rest stays " +
-                    "reserved unless you say otherwise."
-            )
-            Field("Date (YYYY-MM-DD)", date) { date = it }
+        MoneyEntrySection("Paid from") {
             IdentityPicker(
                 "Paid from",
                 from,
@@ -170,6 +226,54 @@ internal fun LiabilityPaymentSheet(
             ) {
                 from = it
             }
+            Field("Date (YYYY-MM-DD)", date) { date = it }
+        }
+        // A loan with a regular payment can show what a little extra each time would save.
+        if (loanTerms != null && baseInstalment != null && baseInstalment > 0) {
+            MoneyEntrySection("Pay a little more?") {
+                val extras = listOf(0L, 200_000L, 500_000L)
+                ChoiceChips(
+                    "Each payment",
+                    extras
+                        .firstOrNull { totalMinor == baseInstalment + it }
+                        ?.let { if (it == 0L) "No" else "+${Money.format(it)}" }
+                        .orEmpty(),
+                    extras.map { if (it == 0L) "No" else "+${Money.format(it)}" },
+                    { choice ->
+                        val extra = extras.first {
+                            (if (it == 0L) "No" else "+${Money.format(it)}") == choice
+                        }
+                        total = Money.input(baseInstalment + extra)
+                    },
+                )
+                val extra = totalMinor?.let { it - baseInstalment }?.takeIf { it > 0 }
+                val faster =
+                    extra?.let {
+                        runCatching { LoanMath.project(outstanding, loanTerms, today, it) }
+                            .getOrNull()
+                    }
+                val sooner =
+                    if (baseline?.payoffDate != null && faster?.payoffDate != null)
+                        java.time.temporal.ChronoUnit.MONTHS.between(
+                            faster.payoffDate,
+                            baseline.payoffDate,
+                        )
+                    else null
+                if (extra != null && sooner != null && sooner > 0)
+                    Text(
+                        "+${Money.format(extra)} each time ends the loan $sooner " +
+                            "${if (sooner == 1L) "month" else "months"} sooner" +
+                            (baseline?.let { b ->
+                                faster?.let { f ->
+                                    " and saves ${Money.format((b.totalInterestMinor - f.totalInterestMinor).coerceAtLeast(0))} in interest"
+                                }
+                            } ?: "") +
+                            ".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = yardColors().moneyIn,
+                    )
+                else Hint("Anything over the usual payment comes straight off what you owe.")
+            }
         }
         if (reserved != null && totalMinor != null && totalMinor < reserved)
             MoneyEntrySection("It came to less") {
@@ -181,41 +285,9 @@ internal fun LiabilityPaymentSheet(
                         "${Money.format(reserved - totalMinor)} stays reserved for the rest of this payment."
                 )
             }
-        MoneyEntrySection("How it is applied") {
-            suggested?.let { split ->
-                Text(
-                    "${Money.format(interestMinor ?: split.interestMinor)} interest · " +
-                        "${Money.format(principalMinor ?: split.principalMinor)} off the balance",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (split.overpaymentMinor > 0 && !overrideSplit)
-                    Hint(
-                        "${Money.format(split.overpaymentMinor)} is more than is owed. Reduce the " +
-                            "amount, or it will be recorded against the balance all the same."
-                    )
-            }
-            Hint(
-                if (loanTerms != null)
-                    "Worked out from this loan's rate: the interest for one period on what is " +
-                        "still owed, with the rest reducing the debt."
-                else if (cardTerms != null)
-                    "Worked out from the card's rate: a month's interest on what is owed, with " +
-                        "the rest reducing the balance."
-                else "With no rate recorded, the whole payment reduces the balance."
-            )
-            Tick("Enter the interest myself", overrideSplit) { chosen ->
-                overrideSplit = chosen
-                if (chosen) interestEntry = Money.input(suggested?.interestMinor ?: 0)
-            }
-            if (overrideSplit) {
-                MoneyField("Interest charged (J$)", interestEntry) { interestEntry = it }
-                Hint("Take it from your statement. The rest of the payment reduces the balance.")
-            }
-            Hint(
-                "The interest is recorded as spending and the rest as a movement into this " +
-                    "account, together in one record."
-            )
-        }
+        Hint(
+            "Enter what you actually paid. The interest is recorded as spending and the rest as a " +
+                "movement into this account, together in one record."
+        )
     }
 }

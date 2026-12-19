@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -86,7 +85,7 @@ private fun PlanContent(
         SectionSwipe(tabs, tab, ::select) {
             Row(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(4.dp)
             ) {
@@ -94,7 +93,7 @@ private fun PlanContent(
                     Surface(
                         onClick = { select(label) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = MaterialTheme.shapes.small,
                         color =
                             if (tab == label) MaterialTheme.colorScheme.primary
                             else Color.Transparent,
@@ -109,7 +108,7 @@ private fun PlanContent(
                             },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -168,7 +167,7 @@ internal fun PlanTitle(text: String) =
     Text(
         text,
         Modifier.semantics { heading() },
-        fontSize = 20.sp,
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         fontFamily = PlanDisplayFont,
     )
@@ -179,9 +178,9 @@ internal fun PlanAction(text: String, primary: Boolean = false, onClick: () -> U
         Button(
             onClick,
             Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.medium,
         ) {
-            Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         }
     else
         OutlinedButton(
@@ -236,8 +235,7 @@ private fun PlanOverview(
         PlanMuted("Take-home pay a $viewLabel")
         Text(
             Money.format(month),
-            fontSize = 40.sp,
-            lineHeight = 46.sp,
+            style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = PlanDisplayFont,
         )
@@ -263,14 +261,14 @@ private fun PlanOverview(
                 .forEach { (name, value) ->
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                     ) {
                         Column(Modifier.padding(10.dp)) {
                             Text(
                                 name,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.labelMedium,
                             )
                             Text(
                                 value?.let {
@@ -279,7 +277,7 @@ private fun PlanOverview(
                                     else Money.format(rounded)
                                 } ?: "—",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.labelMedium,
                             )
                         }
                     }
@@ -304,7 +302,7 @@ private fun PlanOverview(
             val statusColor =
                 when {
                     free < 0 -> MaterialTheme.colorScheme.error
-                    i != 2 && free < totals.allocation[i] / 5 -> HomeAmber
+                    i != 2 && free < totals.allocation[i] / 5 -> yardColors().warning
                     else -> MaterialTheme.colorScheme.onSurface
                 }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,7 +363,7 @@ private fun PlanOverview(
                         if (statusColor == MaterialTheme.colorScheme.onSurface)
                             MaterialTheme.colorScheme.onSurfaceVariant
                         else statusColor,
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -410,7 +408,7 @@ private fun PlanOverview(
         PlanTitle("Savings")
         Text(
             "${Money.format(totals.spent[2] + totals.committed[2])} of ${Money.format(totals.allocation[2])}",
-            fontSize = 26.sp,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
         )
         PlanMuted(
@@ -482,13 +480,13 @@ private fun PlanLink(
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button, onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = MaterialTheme.shapes.small,
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -531,7 +529,7 @@ private fun PlanLimits(data: FinanceSnapshot, today: LocalDate, open: (String) -
                 Surface(
                     onClick = { open("editLimit:${limit.id}") },
                     color = Color.Transparent,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.small,
                 ) {
                     MeterBar(
                         "${limit.category} · ${Money.format(limit.limitMinor)}",
@@ -592,13 +590,13 @@ internal fun DueBadge(date: String?, today: LocalDate) {
             days == 1L -> "Tomorrow"
             else -> return
         }
-    val color = if (days < 0) Color(0xFFFF895F) else HomeAmber
+    val color = if (days < 0) yardColors().overdue else yardColors().warning
     Surface(color = color.copy(alpha = .13f), shape = CircleShape) {
         Text(
             label,
             Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
             color = color,
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -663,7 +661,7 @@ private fun PlanIncome(p: Profile, today: LocalDate, save: (Long, String, Long?)
                                 Text(
                                     Money.format(IncomeEstimate.scale(result.gross, 1, count)),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
+                                    style = MaterialTheme.typography.titleMedium,
                                 )
                             }
                         }
@@ -727,7 +725,7 @@ private fun PlanIncome(p: Profile, today: LocalDate, save: (Long, String, Long?)
                 Text("Estimated take-home", fontWeight = FontWeight.Bold)
                 Text(
                     Money.format(period(result.net)),
-                    color = HomeGreen,
+                    color = yardColors().moneyIn,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -783,7 +781,7 @@ private fun PlanIncome(p: Profile, today: LocalDate, save: (Long, String, Long?)
         },
         enabled = result != null && (!override || runCatching { Money.parse(actual) }.isSuccess),
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.medium,
     ) {
         Text("Save income", fontWeight = FontWeight.Bold)
     }
@@ -806,7 +804,7 @@ internal fun PlanMoneyField(label: String, value: String, change: (String) -> Un
             androidx.compose.foundation.text.KeyboardOptions(
                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
             ),
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.medium,
         colors =
             TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -838,7 +836,7 @@ private fun PlanRecurring(data: FinanceSnapshot, today: LocalDate, open: (String
         PlanMuted("Recurring a month")
         Text(
             Money.format(month),
-            fontSize = 40.sp,
+            style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = PlanDisplayFont,
         )
@@ -903,14 +901,14 @@ private fun PlanRecurring(data: FinanceSnapshot, today: LocalDate, open: (String
                             }
                             if (late > 0)
                                 Surface(
-                                    color = Color(0xFFFF895F).copy(alpha = .13f),
+                                    color = yardColors().overdue.copy(alpha = .13f),
                                     shape = CircleShape,
                                 ) {
                                     Text(
                                         "$late overdue",
                                         Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        color = Color(0xFFFF895F),
-                                        fontSize = 12.sp,
+                                        color = yardColors().overdue,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
@@ -1080,7 +1078,7 @@ private fun BudgetCoverageRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(accountKindIcon(kind), null, tint = accountAccent(kind))
+        Icon(accountKindIcon(kind), null, tint = accountColor(kind))
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         mark?.let { Icon(it, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         Text(

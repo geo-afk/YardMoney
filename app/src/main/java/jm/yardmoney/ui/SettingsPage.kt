@@ -7,7 +7,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
@@ -292,7 +291,7 @@ internal fun SettingsGroup(
         )
     Card(
         Modifier.fillMaxWidth().animateContentSize(tween(motion.duration())),
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.large,
         colors =
             CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
@@ -315,7 +314,7 @@ internal fun SettingsGroup(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -433,7 +432,7 @@ private fun MoreShortcuts(shortcuts: List<MoreShortcut>, open: (String) -> Unit)
                     row.forEach { shortcut ->
                         Surface(
                             onClick = { open(shortcut.route) },
-                            shape = RoundedCornerShape(20.dp),
+                            shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         ) {

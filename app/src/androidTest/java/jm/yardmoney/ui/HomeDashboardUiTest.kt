@@ -73,6 +73,12 @@ class HomeDashboardUiTest {
         show { route = it }
         compose.onNodeWithText("Wah gwaan").assertIsDisplayed()
         compose.onNodeWithText("Safe to spend today").assertIsDisplayed()
+        // The strip under the hero: three facts, each a tap from its detail.
+        compose.onNodeWithTag("Home stat Spent today").assertIsDisplayed().performClick()
+        assertEquals("activity", route)
+        compose.onNodeWithTag("Home stat Payday").assertIsDisplayed().performClick()
+        assertEquals("plan", route)
+        compose.onNodeWithTag("Home stat Bills due").assertIsDisplayed()
         screenshot("home-top")
         listOf(
                 "Expense" to "transaction",
@@ -84,13 +90,21 @@ class HomeDashboardUiTest {
                 compose.onNodeWithText(label).performClick()
                 assertEquals(expected, route)
             }
-        compose.onNodeWithText("Dining · J$220").performScrollTo().performClick()
+        // Spend-again chips sit below the digest now, in a row of their own.
+        compose.onNodeWithText("Spend again").performScrollTo()
+        compose
+            .onNodeWithText("Dining · J$220")
+            .performScrollTo()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         assertEquals("repeat:dining", route)
-        compose.onNodeWithText("Where it stands").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Budget").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()
         screenshot("home-budget-bills")
-        compose.onNodeWithText("Part paid").performScrollTo().performClick()
-        assertEquals("pay:phone", route)
+        // Coming up shows the next two; the rest are one tap away in Plan.
+        compose.onNodeWithText("Light bill").performScrollTo().performClick()
+        assertEquals("pay:light", route)
+        compose.onNodeWithText("See all 3 in Plan").performScrollTo().performClick()
+        assertEquals("tab:Plan", route)
         compose.onNodeWithText("Savings goal").performScrollTo().performClick()
         assertEquals("plan", route)
         compose.onNodeWithText("See all activity").performScrollTo().assertIsDisplayed()
@@ -103,7 +117,7 @@ class HomeDashboardUiTest {
     fun smallPhoneAtDoubleTextSizeKeepsSectionsAndActionsReachable() {
         show(fontScale = 2f, width = 320)
         compose.onNodeWithText("Transfer").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("Where it stands").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Budget").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Savings", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         screenshot("home-large-text-budget")
         compose.onNodeWithText("Coming up").performScrollTo().assertIsDisplayed()
@@ -144,7 +158,7 @@ class HomeDashboardUiTest {
         compose.onNodeWithText("Add your first bill").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Set a goal").performScrollTo().assertIsDisplayed()
         compose
-            .onNodeWithText("No records today. Add an expense to get started.")
+            .onNodeWithText("No records yet. Add an expense to get started.")
             .performScrollTo()
             .assertIsDisplayed()
     }

@@ -121,7 +121,7 @@ internal fun NewAccountEditor(
     ) {
         MoneyEntrySection("Type") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(accountKindIcon(kind), null, tint = accountAccent(kind))
+                Icon(accountKindIcon(kind), null, tint = accountColor(kind))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(accountKindLabel(kind), style = MaterialTheme.typography.titleMedium)
@@ -229,7 +229,7 @@ private fun AccountTypeChooser(close: () -> Unit, choose: (String) -> Unit) {
                             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(accountKindIcon(kind), null, tint = accountAccent(kind))
+                            Icon(accountKindIcon(kind), null, tint = accountColor(kind))
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(accountKindLabel(kind), style = MaterialTheme.typography.titleMedium)

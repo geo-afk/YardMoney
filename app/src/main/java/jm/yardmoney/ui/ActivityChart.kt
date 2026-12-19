@@ -5,7 +5,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -116,8 +115,7 @@ private fun ActivityHeadline(model: ActivityChartModel, large: Boolean = false) 
             )
         Text(
             Money.format(model.totalMinor),
-            fontSize = if (large) 52.sp else 44.sp,
-            lineHeight = if (large) 60.sp else 50.sp,
+            style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.semantics { heading() },
         )
@@ -290,7 +288,7 @@ internal fun ActivityChartDialog(
                             Row(
                                 Modifier.fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(MaterialTheme.shapes.small)
                                     .selectable(amountsOpen, role = Role.Button) {
                                         amountsOpen = !amountsOpen
                                     }
@@ -337,7 +335,7 @@ private fun ActivityBinList(model: ActivityChartModel, selected: Int?, select: (
             Row(
                 Modifier.fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(MaterialTheme.shapes.small)
                     .background(
                         if (chosen) MaterialTheme.colorScheme.secondaryContainer
                         else androidx.compose.ui.graphics.Color.Transparent
