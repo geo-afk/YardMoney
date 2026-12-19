@@ -314,7 +314,8 @@ internal fun accountHero(
                     else "No premium is due yet.",
                 )
         }
-        AccountFamily.EVERYDAY ->
+        AccountFamily.EVERYDAY,
+        AccountFamily.CASH ->
             AccountHero(
                 accountBalanceLabel(account.kind),
                 Money.format(row.balanceMinor),
@@ -399,7 +400,8 @@ internal fun accountActions(
                 AccountAction("Add policy", Icons.Default.Add, "policy:$id"),
                 AccountAction("Policies", Icons.Default.Shield, "tab:Policies"),
             )
-        AccountFamily.EVERYDAY -> listOf(statement)
+        AccountFamily.EVERYDAY,
+        AccountFamily.CASH -> listOf(statement)
     }
 }
 

@@ -84,7 +84,7 @@ class ShopBackupTest {
                 } finally {
                     clear.fill(0)
                 }
-            assertEquals(9, json.getInt("version"))
+            assertEquals(10, json.getInt("version"))
             assertEquals(0, json.getJSONObject("images").length())
             json.put("version", 2)
             json.remove("recurring_groups")

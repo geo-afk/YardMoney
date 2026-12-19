@@ -103,6 +103,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                 { toggle("Profile") },
             ) {
                 ProfileSummary(profile)
+                IncomeAccountChoice(model, data, profile)
                 FilledTonalButton(
                     onClick = { open("profile") },
                     modifier = Modifier.fillMaxWidth(),
@@ -337,6 +338,29 @@ internal fun SettingsGroup(
             )
         }
     }
+}
+
+/**
+ * Where pay lands. Every account is offered, a bank account added a minute ago included, since the
+ * list is read from the accounts as they are now. The choice is the account income starts in.
+ */
+@Composable
+private fun IncomeAccountChoice(model: AppModel, data: FinanceSnapshot, profile: Profile) {
+    val options =
+        linkedMapOf("" to "Not chosen") +
+            data.ledger.accounts.associate {
+                it.account.id to "${it.account.name} · ${accountKindLabel(it.account.kind)}"
+            }
+    val chosen = profile.incomeAccountId?.takeIf { it in options } ?: ""
+    DropdownField("Where your income goes", chosen, options) { id ->
+        if (id != chosen) model.act { model.repo.setIncomeAccount(id.ifEmpty { null }) }
+    }
+    Text(
+        if (chosen.isEmpty()) "Choose the account your pay lands in. New income starts there."
+        else "New income starts in this account. You can still pick another when you record it.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

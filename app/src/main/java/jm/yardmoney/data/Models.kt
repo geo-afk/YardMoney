@@ -30,6 +30,12 @@ data class FinanceSnapshot(
     val contributions: List<GoalContribution> = emptyList(),
     val receiptItems: List<ReceiptItem> = emptyList(),
     val savingsAccountIds: Set<String>? = null,
+    /**
+     * Accounts whose income is split into Needs, Wants and Savings. Null means "work it out from
+     * [LedgerState.accounts]"; a view of one account sets it from every account, since its own
+     * list holds only that account.
+     */
+    val budgetAccountIds: Set<String>? = null,
     val templates: List<BillTemplate> = emptyList(),
     val recurringGroups: List<RecurringGroup> = emptyList(),
     val categoryRules: List<CategoryRule> = emptyList(),

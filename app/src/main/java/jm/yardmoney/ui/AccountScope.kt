@@ -62,6 +62,7 @@ internal fun scopedFinance(data: FinanceSnapshot, accountId: String?): FinanceSn
             data.accountTypes.copy(
                 goalItems = data.accountTypes.goalItems.filter { it.goalId in goalIds }
             ),
+        budgetAccountIds = budgetAccountIds(data),
         savingsAccountIds =
             data.ledger.accounts
                 .filter { it.account.kind == "SAVINGS" }

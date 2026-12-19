@@ -76,7 +76,8 @@ internal fun recordChoices(
         row?.let { accountScheduleRows(data, it.account.id, 1).firstOrNull() }
             ?.let { "pay:${it.commitment.id}" }
     return when (kind?.let(::accountFamily) ?: AccountFamily.EVERYDAY) {
-        AccountFamily.EVERYDAY ->
+        AccountFamily.EVERYDAY,
+        AccountFamily.CASH ->
             listOf(
                 RecordChoice("Expense", "Money spent", Icons.Default.NorthEast, "record:EXPENSE"),
                 RecordChoice(
