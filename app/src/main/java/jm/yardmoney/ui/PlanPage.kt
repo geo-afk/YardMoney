@@ -995,7 +995,7 @@ private fun PlanRecurring(data: FinanceSnapshot, today: LocalDate, open: (String
 
 /**
  * Which accounts the 50/30/20 budget covers, and what every other account does for it. Only
- * everyday accounts fund the budget; tapping one opens it, where "Part of my budget" is switched.
+ * everyday accounts fund the budget; tapping one opens its settings, where the split is switched.
  */
 @Composable
 private fun PlanBudgetCoverage(data: FinanceSnapshot, open: (String) -> Unit) {
@@ -1005,15 +1005,21 @@ private fun PlanBudgetCoverage(data: FinanceSnapshot, open: (String) -> Unit) {
     HomePanel {
         PlanTitle("Your budget covers")
         PlanMuted(
-            "Pay into these accounts is split 50/30/20 and their balances make up safe to spend."
+            "Income into accounts using Needs, Wants and Savings is split 50/30/20. Balances that count toward safe to spend make it up."
         )
+        val splitting = budgetAccountIds(data)
         funding.forEach { row ->
-            val counted = row.account.included
+            val split = row.account.id in splitting
             BudgetCoverageRow(
                 row.account.kind,
                 row.account.name,
-                if (counted) "Part of my budget" else "Left out of the budget",
-                if (counted) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
+                when {
+                    split && row.account.included -> "Split and safe to spend"
+                    split -> "Income split only"
+                    row.account.included -> "Safe to spend only"
+                    else -> "Left out of the budget"
+                },
+                if (split) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
             ) {
                 open("editAccount:${row.account.id}")
             }

@@ -73,6 +73,10 @@ internal fun TransactionForm(
                     data.ledger.accounts.any { it.account.id == id } &&
                         id != commitment?.let { paymentDestinationAccountId(data, it) }
                 }
+                // Pay starts in the account it is set to land in.
+                ?: data.ledger.profile?.incomeAccountId?.takeIf { id ->
+                    initialKind == "INCOME" && data.ledger.accounts.any { it.account.id == id }
+                }
                 ?: data.ledger.accounts
                     .firstOrNull {
                         it.account.included &&
@@ -549,11 +553,14 @@ private fun RecordImpact(
             }
         }
         "INCOME" ->
-            if (profile != null && accountSupports(account.account.kind, AccountFeature.BUDGET_SPLIT)) {
+            if (profile != null && account.account.id in budgetAccountIds(data)) {
                 val split = BudgetSplit(profile.needsBp, profile.wantsBp, profile.savingsBp).allocate(minor)
                 lines +=
                     "Splits as Needs ${Money.format(split[0])}, Wants ${Money.format(split[1])}, " +
                         "Savings ${Money.format(split[2])}."
+            } else if (profile != null) {
+                lines +=
+                    "Stays out of Needs, Wants and Savings: ${account.account.name} doesn't split income."
             }
         "TRANSFER" -> {
             val to = data.ledger.accounts.find { it.account.id == destinationId }

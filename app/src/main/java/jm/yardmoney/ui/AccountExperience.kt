@@ -7,9 +7,12 @@ package jm.yardmoney.ui
  * testing kinds themselves, so a new kind needs one entry here and nothing scattered elsewhere.
  */
 
-/** The nine experiences the eleven account kinds share. */
+/** The ten experiences the eleven account kinds share. */
 internal enum class AccountFamily {
+    /** Bank (current) accounts and mobile wallets. */
     EVERYDAY,
+    /** Notes and coins. Everyday money too, with its own tools and income off unless chosen. */
+    CASH,
     SAVINGS,
     EMERGENCY,
     CARD,
@@ -22,6 +25,7 @@ internal enum class AccountFamily {
 
 internal fun accountFamily(kind: String): AccountFamily =
     when (kind) {
+        "CASH" -> AccountFamily.CASH
         "SAVINGS" -> AccountFamily.SAVINGS
         "EMERGENCY" -> AccountFamily.EMERGENCY
         "CREDIT_CARD" -> AccountFamily.CARD
@@ -30,7 +34,7 @@ internal fun accountFamily(kind: String): AccountFamily =
         "INVESTMENT" -> AccountFamily.INVESTMENT
         "BOND" -> AccountFamily.BOND
         "INSURANCE" -> AccountFamily.INSURANCE
-        // Cash, current and wallet accounts, and any kind not known yet, are everyday money.
+        // Current and wallet accounts, and any kind not known yet, are everyday money.
         else -> AccountFamily.EVERYDAY
     }
 
@@ -97,25 +101,29 @@ private fun experience(
     moreTabs: List<String> = listOf("Search", "Accounts"),
 ) = AccountExperience(family, features, role, listOf(home, records, tool, helper, more), moreTabs)
 
+private fun everyday(family: AccountFamily) =
+    experience(
+        family,
+        BudgetRole.FUNDS,
+        setOf(
+            AccountFeature.SAFE_TO_SPEND,
+            AccountFeature.BUDGET_SPLIT,
+            AccountFeature.CATEGORY_LIMITS,
+            AccountFeature.SHOP,
+            AccountFeature.RECEIPTS,
+            AccountFeature.STATEMENTS,
+        ),
+        ExperienceTab("Activity", "Activity"),
+        ExperienceTab("Plan", "Plan"),
+        ExperienceTab("Shop", "Shop"),
+        listOf("Insights", "Search", "Accounts"),
+    )
+
 private val experiences: Map<AccountFamily, AccountExperience> =
     mapOf(
-        AccountFamily.EVERYDAY to
-            experience(
-                AccountFamily.EVERYDAY,
-                BudgetRole.FUNDS,
-                setOf(
-                    AccountFeature.SAFE_TO_SPEND,
-                    AccountFeature.BUDGET_SPLIT,
-                    AccountFeature.CATEGORY_LIMITS,
-                    AccountFeature.SHOP,
-                    AccountFeature.RECEIPTS,
-                    AccountFeature.STATEMENTS,
-                ),
-                ExperienceTab("Activity", "Activity"),
-                ExperienceTab("Plan", "Plan"),
-                ExperienceTab("Shop", "Shop"),
-                listOf("Insights", "Search", "Accounts"),
-            ),
+        AccountFamily.EVERYDAY to everyday(AccountFamily.EVERYDAY),
+        // For now cash keeps everything a bank account has; its own home and Plan come next.
+        AccountFamily.CASH to everyday(AccountFamily.CASH),
         AccountFamily.SAVINGS to
             experience(
                 AccountFamily.SAVINGS,
@@ -212,6 +220,10 @@ internal fun accountSupports(kind: String, feature: AccountFeature) =
 /** Kinds that may fund the 50/30/20 split; only these can be switched into the budget. */
 internal fun canFundBudget(kind: String) = accountExperience(kind).budgetRole == BudgetRole.FUNDS
 
+/** Everyday money, cash included: these keep the person's own bar and the main Home. */
+internal fun AccountFamily.isEveryday() =
+    this == AccountFamily.EVERYDAY || this == AccountFamily.CASH
+
 /**
  * The bar for the chosen account: its page names, in order, and the on-screen names that differ.
  * Everyday accounts and "All accounts" (a null kind) keep the bar the person set up, [saved].
@@ -221,7 +233,7 @@ internal fun accountBar(
     saved: List<String>,
 ): Pair<List<String>, Map<String, String>> {
     val experience = kind?.let(::accountExperience)
-    if (experience == null || experience.family == AccountFamily.EVERYDAY)
+    if (experience == null || experience.family.isEveryday())
         return saved to emptyMap()
     return (experience.tabs.map { it.destination } + experience.moreTabs).distinct() to
         experience.tabs

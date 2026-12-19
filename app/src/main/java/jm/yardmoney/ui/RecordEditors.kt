@@ -85,6 +85,10 @@ internal fun NewAccountEditor(
     var name by rememberSaveable(kind) { mutableStateOf("") }
     var opening by rememberSaveable(kind) { mutableStateOf("") }
     var inBudget by rememberSaveable(kind) { mutableStateOf(canFundBudget(kind)) }
+    var splitsIncome by
+        rememberSaveable(kind) {
+            mutableStateOf(kind in FinanceRepository.SPLIT_BY_DEFAULT_KINDS)
+        }
     var target by rememberSaveable(kind) { mutableStateOf("") }
     val typedMinor = parsedMoney(opening, allowNegative = !isLiabilityKind(kind))
     val targetMinor = if (target.isBlank()) null else parsedMoney(target)
@@ -107,6 +111,7 @@ internal fun NewAccountEditor(
                         openingMinorFor(kind, typedMinor ?: 0),
                         canFundBudget(kind) && inBudget,
                         targetMinor,
+                        budgetSplit = canFundBudget(kind) && splitsIncome,
                     )
             }
         },
@@ -161,12 +166,22 @@ internal fun NewAccountEditor(
             if (canFundBudget(kind)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Part of my budget", style = MaterialTheme.typography.titleMedium)
-                        Hint(
-                            "Pay into it is split 50/30/20 and its balance counts toward safe to spend."
-                        )
+                        Text("Counts toward safe to spend", style = MaterialTheme.typography.titleMedium)
+                        Hint("Its balance is money you can spend this pay period.")
                     }
                     Switch(checked = inBudget, onCheckedChange = { inBudget = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use Needs, Wants and Savings", style = MaterialTheme.typography.titleMedium)
+                        Hint(
+                            if (kind == "CURRENT")
+                                "Pay into it is split 50/30/20. On for bank accounts unless you turn it off."
+                            else
+                                "Off unless you want income here split 50/30/20, such as pay you get in cash."
+                        )
+                    }
+                    Switch(checked = splitsIncome, onCheckedChange = { splitsIncome = it })
                 }
             } else
                 Hint(

@@ -20,6 +20,8 @@ data class Profile(
     @ColumnInfo(defaultValue = "'MONTHLY'") val incomeFrequency: String = "MONTHLY",
     val actualNetMinor: Long? = null,
     @ColumnInfo(defaultValue = "'MONTHLY'") val spendingPeriod: String = "MONTHLY",
+    /** The account pay lands in, offered first when income is recorded. Null until chosen. */
+    val incomeAccountId: String? = null,
 )
 
 @Entity(tableName = "accounts")
@@ -31,6 +33,11 @@ data class Account(
     val included: Boolean,
     /** What this account is meant to hold, such as the size of an emergency fund. */
     val targetMinor: Long? = null,
+    /**
+     * True when income received here is split into Needs, Wants and Savings. Only everyday kinds
+     * may switch it on; a new bank account starts with it on, a new cash account with it off.
+     */
+    @ColumnInfo(defaultValue = "0") val budgetSplit: Boolean = false,
 )
 
 data class AccountBalance(@Embedded val account: Account, val balanceMinor: Long)

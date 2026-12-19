@@ -275,8 +275,18 @@ class FinanceRepository(private val db: YardDatabase) {
         require(dao.getProfile() == null) { "Setup is already complete." }
         validateProfile(profile)
         require(openingMinor in 0..Money.MAX_MINOR) { "Enter your starting cash as zero or more." }
-        dao.put(profile)
-        dao.insert(Account(id(), "Cash", "CASH", openingMinor, true))
+        // The first account is where everything starts, pay included, so it begins with the
+        // split on and as the income account. Cash accounts added later start with it off.
+        val cash = id()
+        dao.insert(Account(cash, "Cash", "CASH", openingMinor, true, budgetSplit = true))
+        dao.put(profile.copy(incomeAccountId = cash))
+    }
+
+    /** Where pay lands. Null clears the choice; any account may be chosen. */
+    suspend fun setIncomeAccount(accountId: String?) = db.withTransaction {
+        val p = dao.getProfile() ?: error("Complete setup first.")
+        require(accountId == null || dao.account(accountId) != null) { "Account not found." }
+        dao.put(p.copy(incomeAccountId = accountId))
     }
 
     private fun validateProfile(p: Profile, checkPayday: Boolean = true) {
@@ -326,6 +336,8 @@ class FinanceRepository(private val db: YardDatabase) {
         opening: Long,
         included: Boolean,
         targetMinor: Long? = null,
+        /** Split income here into Needs, Wants and Savings; only everyday kinds may. */
+        budgetSplit: Boolean = kind in SPLIT_BY_DEFAULT_KINDS,
     ): String {
         require(name.isNotBlank()) { "Enter an account name." }
         require(opening in -Money.MAX_MINOR..Money.MAX_MINOR) { "Enter a smaller opening balance." }
@@ -336,7 +348,15 @@ class FinanceRepository(private val db: YardDatabase) {
         require(dao.accountCount() < 1000) { "The pilot supports up to 1,000 accounts." }
         val accountId = id()
         dao.insert(
-            Account(accountId, name.trim().take(100), kind, opening, included, targetMinor)
+            Account(
+                accountId,
+                name.trim().take(100),
+                kind,
+                opening,
+                included,
+                targetMinor,
+                budgetSplit = budgetSplit && kind in BUDGET_SPLIT_KINDS,
+            )
         )
         return accountId
     }
@@ -1365,6 +1385,8 @@ class FinanceRepository(private val db: YardDatabase) {
         targetMinor: Long? = null,
         /** False keeps the stored target; true applies [targetMinor], null included. */
         changeTarget: Boolean = false,
+        /** Null keeps the stored choice. */
+        budgetSplit: Boolean? = null,
     ) {
         val account = dao.account(id) ?: error("Account not found.")
         require(targetMinor == null || targetMinor in 0..Money.MAX_MINOR) {
@@ -1386,6 +1408,8 @@ class FinanceRepository(private val db: YardDatabase) {
                 openingMinor = opening,
                 included = included,
                 targetMinor = if (changeTarget) targetMinor else account.targetMinor,
+                // A kind that can't fund the budget never splits income, whatever was asked.
+                budgetSplit = (budgetSplit ?: account.budgetSplit) && newKind in BUDGET_SPLIT_KINDS,
             )
         )
         // Terms belong to the kind that asked for them; changing the kind clears the ones that no
@@ -1433,6 +1457,10 @@ class FinanceRepository(private val db: YardDatabase) {
         }
         // Terms, holdings and policies cascade with the account; goals and plans only lose the link.
         dao.deleteAccount(id)
+        // Pay can't keep landing in an account that is gone.
+        dao.getProfile()
+            ?.takeIf { it.incomeAccountId == id }
+            ?.let { dao.put(it.copy(incomeAccountId = null)) }
     }
 
     suspend fun editProfile(
@@ -1524,6 +1552,12 @@ class FinanceRepository(private val db: YardDatabase) {
                 "BOND",
                 "INSURANCE",
             )
+
+        /** Everyday kinds: only these may split income into Needs, Wants and Savings. */
+        val BUDGET_SPLIT_KINDS = setOf("CASH", "CURRENT", "WALLET")
+
+        /** Kinds that start with the split on. Cash and wallets opt in; a bank account starts in. */
+        val SPLIT_BY_DEFAULT_KINDS = setOf("CURRENT")
 
         /** Kinds whose balance is money owed rather than money held. */
         val LIABILITY_KINDS = setOf("CREDIT_CARD", "LOAN")

@@ -66,7 +66,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
         require(password.size >= 12) { "Use a backup password of at least 12 characters." }
         val root =
             app.database.withTransaction {
-                val json = JSONObject().put("version", 9)
+                val json = JSONObject().put("version", 10)
                 val images = JSONObject()
                 var used = 0L
                 tables.forEach { table ->
@@ -137,7 +137,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 clear.fill(0)
             }
         val version = root.getInt("version")
-        require(version in 1..9) { "Unsupported backup version." }
+        require(version in 1..10) { "Unsupported backup version." }
         val expectedTables = tables.filterNot {
             (version < 8 && it in tablesAddedIn8) ||
             (version < 7 && it == "recurring_groups") ||
@@ -207,6 +207,20 @@ class PortableBackup(private val app: YardMoneyApplication) {
                         }
                         if (version < 9 && table == "bill_templates")
                             row.put("endDate", JSONObject.NULL)
+                        // As the database upgrade does: everyday accounts in the budget keep the
+                        // split, and no income account is chosen yet.
+                        if (version < 10 && table == "accounts")
+                            row.put(
+                                "budgetSplit",
+                                if (
+                                    row.getInt("included") == 1 &&
+                                        row.getString("kind") in FinanceRepository.BUDGET_SPLIT_KINDS
+                                )
+                                    1
+                                else 0,
+                            )
+                        if (version < 10 && table == "profile")
+                            row.put("incomeAccountId", JSONObject.NULL)
                         if (version < 8) {
                             if (table == "accounts") row.put("targetMinor", JSONObject.NULL)
                             if (table == "goals")
@@ -572,7 +586,7 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 if (!c.isNull(1)) LocalDate.parse(c.getString(1))
             }
         }
-        sql.query("SELECT kind,targetMinor FROM accounts").use { c ->
+        sql.query("SELECT kind,targetMinor,budgetSplit FROM accounts").use { c ->
             while (c.moveToNext()) {
                 require(c.getString(0) in FinanceRepository.ACCOUNT_KINDS) {
                     "Invalid account type."
@@ -580,7 +594,20 @@ class PortableBackup(private val app: YardMoneyApplication) {
                 require(c.isNull(1) || c.getLong(1) in 0..Money.MAX_MINOR) {
                     "Invalid account target."
                 }
+                require(
+                    c.getInt(2) == 0 ||
+                        (c.getInt(2) == 1 && c.getString(0) in FinanceRepository.BUDGET_SPLIT_KINDS)
+                ) {
+                    "Invalid account budget split."
+                }
             }
         }
+        sql.query(
+                "SELECT COUNT(*) FROM profile WHERE incomeAccountId IS NOT NULL AND incomeAccountId NOT IN (SELECT id FROM accounts)"
+            )
+            .use { c ->
+                c.moveToFirst()
+                require(c.getInt(0) == 0) { "Invalid income account." }
+            }
     }
 }

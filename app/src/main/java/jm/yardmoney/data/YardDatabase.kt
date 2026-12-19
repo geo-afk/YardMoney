@@ -35,7 +35,7 @@ import androidx.room.RoomDatabase
             InsurancePolicy::class,
             GoalItem::class,
         ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class YardDatabase : RoomDatabase() {
@@ -59,6 +59,7 @@ abstract class YardDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
 
         /** The migrations needed to come from [from] up to the current schema. */
@@ -68,6 +69,25 @@ abstract class YardDatabase : RoomDatabase() {
          * A recurring payment may now finish. A pardna runs for one round per hand and then ends,
          * so its series needs a last date; existing payments have none and run on as before.
          */
+        /**
+         * Needs/Wants/Savings becomes a choice per account, and pay gets a home. Everyday accounts
+         * that were part of the budget keep the split, so nobody's budget changes on the update;
+         * savings, cards and the rest never had income split and now say so. No income account is
+         * chosen yet.
+         */
+        val MIGRATION_9_10 =
+            object : androidx.room.migration.Migration(9, 10) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE accounts ADD COLUMN budgetSplit INTEGER NOT NULL DEFAULT 0"
+                    )
+                    db.execSQL(
+                        "UPDATE accounts SET budgetSplit = 1 WHERE included = 1 AND kind IN ('CASH','CURRENT','WALLET')"
+                    )
+                    db.execSQL("ALTER TABLE profile ADD COLUMN incomeAccountId TEXT")
+                }
+            }
+
         val MIGRATION_8_9 =
             object : androidx.room.migration.Migration(8, 9) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {

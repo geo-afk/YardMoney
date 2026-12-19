@@ -91,6 +91,46 @@ class BudgetUsageAndReservationsTest {
     }
 
     @Test
+    fun onlyIncomeIntoAccountsThatSplitItIsShared() {
+        val rows =
+            listOf(
+                tx("pay", "INCOME", 10000),
+                tx("interest", "INCOME", 500),
+                tx("gift", "INCOME", 2000),
+            )
+        val entries =
+            listOf(
+                AccountEntry("a", "pay", "bank", 10000),
+                AccountEntry("b", "interest", "saving", 500),
+                AccountEntry("c", "gift", "cash", 2000),
+            )
+        val base = snapshot(rows, emptyList(), entries)
+        val data =
+            base.copy(
+                ledger =
+                    base.ledger.copy(
+                        accounts =
+                            listOf(
+                                AccountBalance(
+                                    Account("bank", "Bank", "CURRENT", 0, true, budgetSplit = true),
+                                    10000,
+                                ),
+                                AccountBalance(Account("cash", "Cash", "CASH", 0, true), 2000),
+                                AccountBalance(Account("saving", "Savings", "SAVINGS", 0, false), 500),
+                            )
+                    )
+            )
+        assertEquals(setOf("bank"), budgetAccountIds(data))
+        val usage = budgetUsage(data, today)
+        assertEquals(10000L, usage.income)
+        assertEquals(listOf(5000L, 3000L, 2000L), usage.allocation)
+        // A view of one account still knows which other accounts split income.
+        assertEquals(setOf("bank"), budgetAccountIds(scopedFinance(data, "saving")))
+        assertEquals(0L, budgetUsage(scopedFinance(data, "saving"), today).income)
+        assertEquals(10000L, budgetUsage(scopedFinance(data, "bank"), today).income)
+    }
+
+    @Test
     fun savingsTransfersCountOnceAndWithdrawalsReduceFunding() {
         val rows =
             listOf(

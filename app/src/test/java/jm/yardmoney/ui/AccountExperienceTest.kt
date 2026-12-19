@@ -57,6 +57,16 @@ class AccountExperienceTest {
     }
 
     @Test
+    fun cashHasItsOwnFamilyButStaysEverydayMoney() {
+        assertEquals(AccountFamily.CASH, accountFamily("CASH"))
+        assertTrue(AccountFamily.CASH.isEveryday())
+        assertTrue(canFundBudget("CASH"))
+        val saved = listOf("Home", "Activity", "Plan", "Shop", "More")
+        assertEquals(saved to emptyMap<String, String>(), accountBar("CASH", saved))
+        assertEquals(FinanceRepository.BUDGET_SPLIT_KINDS, FinanceRepository.ACCOUNT_KINDS.filter(::canFundBudget).toSet())
+    }
+
+    @Test
     fun unknownKindsFallBackToEverydayMoney() {
         assertEquals(AccountFamily.EVERYDAY, accountFamily("SOMETHING_NEW"))
     }

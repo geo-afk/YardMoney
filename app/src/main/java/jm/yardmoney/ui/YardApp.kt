@@ -513,7 +513,7 @@ private fun MainPages(
                     key(scope, destination) {
                         when (destination) {
                             "Home" ->
-                                if (scopeKind != null && accountFamily(scopeKind) != AccountFamily.EVERYDAY)
+                                if (scopeKind != null && !accountFamily(scopeKind).isEveryday())
                                     AccountHome(data, view, model.repo.today, ::openPage)
                                 else DashboardPage(view, model.repo.today, scope, ::openPage)
                             "Activity" ->
@@ -542,7 +542,8 @@ private fun MainPages(
                             "Search" -> SearchPage(view, ::openPage)
                             in accountToolDestinations.map { it.label } ->
                                 AccountToolPage(destination, data, view, scope, model.repo.today, ::openPage)
-                            else -> SettingsPage(model, view) { openPage(it) }
+                            // Settings are the whole app's, so they see every account.
+                            else -> SettingsPage(model, data) { openPage(it) }
                         }
                     }
                 }

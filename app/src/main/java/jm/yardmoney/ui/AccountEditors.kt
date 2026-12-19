@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import jm.yardmoney.AppModel
@@ -39,6 +40,7 @@ internal fun AccountEditor(
     var kind by rememberSaveable { mutableStateOf(account.kind) }
     var opening by rememberSaveable { mutableStateOf(Money.input(account.openingMinor)) }
     var included by rememberSaveable { mutableStateOf(account.included) }
+    var splitsIncome by rememberSaveable { mutableStateOf(account.budgetSplit) }
     var target by
         rememberSaveable { mutableStateOf(account.targetMinor?.let(Money::input) ?: "") }
     val openingMinor = runCatching { Money.parse(opening.ifBlank { "0" }, true) }.getOrNull()
@@ -50,6 +52,7 @@ internal fun AccountEditor(
             kind != account.kind ||
             openingMinor != account.openingMinor ||
             included != account.included ||
+            splitsIncome != account.budgetSplit ||
             target != (account.targetMinor?.let(Money::input) ?: "")
     val canSave =
         name.isNotBlank() &&
@@ -80,6 +83,7 @@ internal fun AccountEditor(
                     openingMinor ?: 0,
                     targetMinor,
                     changeTarget = true,
+                    budgetSplit = splitsIncome,
                 )
             }
         },
@@ -163,6 +167,18 @@ internal fun AccountEditor(
                 "Protected balances stay out of safe to spend. This changes your plan, not the money in the account.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (canFundBudget(kind)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use Needs, Wants and Savings", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Income received here is split 50/30/20. Off, it is recorded but left out of the split.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = splitsIncome, onCheckedChange = { splitsIncome = it })
+                }
+            }
         }
         MoneyEntrySection(if (isLiabilityKind(kind)) "Starting balance" else "Opening balance") {
             Field("Opening balance (J$)", opening) { opening = it }
