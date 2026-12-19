@@ -1,13 +1,16 @@
 package jm.yardmoney.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import jm.yardmoney.core.Money
+import jm.yardmoney.core.PolicyTypes
 import jm.yardmoney.core.owedMinor
 import jm.yardmoney.data.Account
 import jm.yardmoney.data.FinanceRepository
+import jm.yardmoney.data.FinanceSnapshot
 
 /*
  * What each kind of account is, in the words the app uses for it. An account's kind decides how
@@ -73,6 +76,18 @@ internal fun accountGroup(kind: String) =
 /** True when this kind's balance is money owed rather than money held. */
 internal fun isLiabilityKind(kind: String) = kind in FinanceRepository.LIABILITY_KINDS
 
+/**
+ * What to call [account]'s balance once its terms are known: an insurance account holds a cash
+ * value only when one of its policies builds one (whole life, endowment); otherwise it is cover.
+ */
+internal fun accountBalanceLabel(account: Account, data: FinanceSnapshot): String {
+    if (account.kind == "INSURANCE") {
+        val types = data.accountTypes.policies(account.id).map { it.policyType }
+        if (types.isNotEmpty() && types.none(PolicyTypes::buildsCashValue)) return "Cover"
+    }
+    return accountBalanceLabel(account.kind)
+}
+
 /** What to call this account's balance, given what its kind means. */
 internal fun accountBalanceLabel(kind: String) =
     when (kind) {
@@ -125,14 +140,15 @@ internal fun accountKindIcon(kind: String): ImageVector =
     when (kind) {
         "SAVINGS" -> Icons.Default.Savings
         "CURRENT" -> Icons.Default.AccountBalance
-        "WALLET" -> Icons.Default.AccountBalanceWallet
+        "WALLET" -> Icons.Default.PhoneAndroid
         "EMERGENCY" -> Icons.Default.HealthAndSafety
         "CREDIT_CARD" -> Icons.Default.CreditCard
         "LOAN" -> Icons.Default.RequestQuote
         "PARDNA" -> Icons.Default.Groups
-        "INVESTMENT" -> Icons.Default.TrendingUp
-        "BOND" -> Icons.Default.Description
+        "INVESTMENT" -> Icons.AutoMirrored.Filled.TrendingUp
+        "BOND" -> Icons.Default.Toll
         "INSURANCE" -> Icons.Default.Shield
+        "CASH" -> Icons.Default.Payments
         else -> Icons.Default.Payments
     }
 

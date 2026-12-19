@@ -46,8 +46,12 @@ internal fun AccountToolPage(
     today: LocalDate,
     open: (String) -> Unit,
 ) {
-    val (title, subtitle) = toolHeadings[destination] ?: (destination to "")
     val row = view.ledger.accounts.singleOrNull()?.takeIf { scope != null }
+    // A bond's holdings are its coupons, so the page says so, as the bar does.
+    val (title, subtitle) =
+        if (destination == "Holdings" && row?.account?.kind == "BOND")
+            "Coupons" to "Each bond's coupon dates, what it pays and when it matures."
+        else toolHeadings[destination] ?: (destination to "")
     Page {
         SectionHeading(title, subtitle = subtitle)
         if (row == null) {

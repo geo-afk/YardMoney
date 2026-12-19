@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -58,7 +60,7 @@ internal val moneyDestinations =
             Icons.AutoMirrored.Filled.List,
             Icons.AutoMirrored.Outlined.List,
         ),
-        MoneyDestination("Plan", Icons.Default.Event, Icons.Outlined.Event),
+        MoneyDestination("Plan", Icons.Default.DonutSmall, Icons.Outlined.DonutSmall),
         MoneyDestination("Shop", Icons.Default.ShoppingCart, Icons.Outlined.ShoppingCart),
         MoneyDestination("More", Icons.Default.MoreHoriz, Icons.Outlined.MoreHoriz),
         MoneyDestination("Insights", Icons.Default.Insights, Icons.Outlined.Insights),
@@ -82,7 +84,11 @@ internal val accountToolDestinations =
         MoneyDestination("Goals", Icons.Default.Flag, Icons.Outlined.Flag),
         MoneyDestination("SavingFor", Icons.Default.ShoppingBag, Icons.Outlined.ShoppingBag),
         MoneyDestination("Target", Icons.Default.TrackChanges, Icons.Outlined.TrackChanges),
-        MoneyDestination("Payoff", Icons.Default.TrendingDown, Icons.Outlined.TrendingDown),
+        MoneyDestination(
+            "Payoff",
+            Icons.AutoMirrored.Filled.TrendingDown,
+            Icons.AutoMirrored.Outlined.TrendingDown,
+        ),
         MoneyDestination("Hands", Icons.Default.Groups, Icons.Outlined.Groups),
         MoneyDestination("Holdings", Icons.Default.PieChart, Icons.Outlined.PieChart),
         MoneyDestination("Policies", Icons.Default.Shield, Icons.Outlined.Shield),

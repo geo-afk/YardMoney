@@ -3,12 +3,36 @@ package jm.yardmoney.ui
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.*
 
+/**
+ * Premiums paid on an insurance account's own schedule. They move money out of a bank account,
+ * not the policy, so they are found through the bill they settled; this puts them on the policy's
+ * Premiums tab as well as on the bank account that paid. Any other kind of account has none.
+ */
+internal fun policyPayments(data: FinanceSnapshot, accountId: String): Set<String> {
+    val kind = data.ledger.accounts.find { it.account.id == accountId }?.account?.kind
+    if (kind == null || accountFamily(kind) != AccountFamily.INSURANCE) return emptySet()
+    val series =
+        data.templates
+            .filter { it.accountId == accountId || it.liabilityAccountId == accountId }
+            .map { "${it.id}@" }
+    val owed =
+        data.ledger.commitments
+            .filter { due ->
+                due.commitment.accountId == accountId ||
+                    series.any { due.commitment.occurrenceKey.startsWith(it) }
+            }
+            .map { it.commitment.id }
+            .toSet()
+    return data.settlements.filter { it.commitmentId in owed }.map { it.transactionId }.toSet()
+}
+
 // A single projection feeds every destination, so account filters cannot drift between charts and
 // lists.
 internal fun scopedFinance(data: FinanceSnapshot, accountId: String?): FinanceSnapshot {
     if (accountId == null || data.ledger.accounts.none { it.account.id == accountId }) return data
     val ids =
-        data.accountEntries.filter { it.accountId == accountId }.map { it.transactionId }.toSet()
+        data.accountEntries.filter { it.accountId == accountId }.map { it.transactionId }.toSet() +
+            policyPayments(data, accountId)
     val receipts = data.receipt.receipts.filter { it.transactionId in ids }
     val receiptIds = receipts.map { it.id }.toSet()
     val items = data.receiptItems.filter { it.receiptId in receiptIds }

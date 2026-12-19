@@ -193,7 +193,7 @@ internal fun AccountsPage(
         MoneyCard {
             Text(
                 if (one == null) "What you hold, less what you owe"
-                else accountBalanceLabel(one.account.kind),
+                else accountBalanceLabel(one.account, data),
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(

@@ -364,12 +364,12 @@ internal fun DashboardPage(
                     }
                 },
                 { m ->
-                    HomeAction("Expense", Icons.Default.Add, MaterialTheme.colorScheme.primary, m) {
+                    HomeAction("Expense", Icons.Default.NorthEast, MaterialTheme.colorScheme.primary, m) {
                         open("transaction")
                     }
                 },
                 { m ->
-                    HomeAction("Cash out", Icons.Outlined.Payments, HomeAmber, m) {
+                    HomeAction("Cash out", Icons.Outlined.LocalAtm, HomeAmber, m) {
                         open("cashOut")
                     }
                 },
@@ -600,7 +600,8 @@ private fun homeBillIcon(name: String): ImageVector =
     when {
         name.contains("water", true) -> Icons.Outlined.WaterDrop
         name.contains("phone", true) -> Icons.Outlined.PhoneAndroid
-        else -> Icons.Outlined.Bolt
+        // Light, rent, groceries and so on: the same icon the bill's category has everywhere else.
+        else -> categoryIdentity(name).icon
     }
 
 @Composable

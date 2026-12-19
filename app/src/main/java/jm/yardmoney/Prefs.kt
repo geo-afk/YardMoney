@@ -23,6 +23,8 @@ internal object Prefs {
     const val RECEIPT_LAYOUT = "receiptLayout"
     const val RECEIPT_BACKGROUND = "receiptBackground"
     const val RECEIPT_SYNC = "receiptSync"
+    /** Whether a cash account's Plan shows Recurring as well as Overview. */
+    const val CASH_RECURRING = "cashRecurring"
 
     /** How one section draws its chart. Each section keeps its own, under its own name. */
     fun chartStyle(section: String) = "chartStyle_$section"

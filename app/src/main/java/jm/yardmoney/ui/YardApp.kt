@@ -210,7 +210,9 @@ private fun MainPages(
             route == "settings" -> tab = "Settings"
             route == "record" -> form = "record"
             route.startsWith("record:") -> {
-                val kind = route.substringAfter(':')
+                // "record:EXPENSE" or "record:EXPENSE:Bills", the last part a category to start with.
+                val kind = route.substringAfter(':').substringBefore(':')
+                val presetCategory = route.substringAfter(':').substringAfter(':', "")
                 val scoped =
                     latestData.ledger.accounts.firstOrNull {
                         it.account.id == scope
@@ -245,6 +247,62 @@ private fun MainPages(
                     }
                     else -> txKind = kind
                 }
+                if (presetCategory.isNotEmpty())
+                    quickDraftValues =
+                        QuickAddDraft(
+                                "",
+                                "",
+                                presetCategory,
+                                "NEEDS",
+                                (txAccount ?: scope).orEmpty(),
+                                today.toString(),
+                            )
+                            .savedValues()
+                form = "transaction"
+            }
+            // Adding cash: from a bank account, or cash someone handed over.
+            route == "addCash" -> form = "addCash"
+            route == "addCash:bank" -> {
+                cashOut = false
+                payCommitId = null
+                quickDraftValues = null
+                val bank =
+                    latestData.ledger.accounts
+                        .filter {
+                            it.account.id != scope &&
+                                it.account.kind != "CASH" &&
+                                canFundBudget(it.account.kind)
+                        }
+                        .sortedByDescending {
+                            it.account.id == latestData.ledger.profile?.incomeAccountId
+                        }
+                        .firstOrNull()
+                if (bank == null) {
+                    form = "account:CURRENT"
+                    return
+                }
+                txFixed = true
+                txKind = "TRANSFER"
+                txAccount = bank.account.id
+                txDestination = scope
+                form = "transaction"
+            }
+            route == "addCash:given" -> {
+                cashOut = false
+                payCommitId = null
+                txFixed = true
+                txKind = "INCOME"
+                txAccount = scope
+                quickDraftValues =
+                    QuickAddDraft(
+                            "",
+                            "Cash received",
+                            "Cash received",
+                            "NEEDS",
+                            scope.orEmpty(),
+                            today.toString(),
+                        )
+                        .savedValues()
                 form = "transaction"
             }
             route.startsWith("tab:") -> tab = route.substringAfter(':')
@@ -305,9 +363,13 @@ private fun MainPages(
                 payLiabilityId = accountId
                 form = "payLiability"
             }
-            // Taking a hand: money leaves the pardna for an account you spend from.
+            // Taking a hand: money leaves the pardna for an account you spend from. The payout prompt
+            // adds where it goes and how much: "pardnaDraw:<pardna>:<destination>:<amount>".
             route.startsWith("pardnaDraw:") -> {
-                val accountId = route.substringAfter(':')
+                val parts = route.substringAfter(':').split(':')
+                val accountId = parts[0]
+                val payoutTo = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }
+                val payoutMinor = parts.getOrNull(2)?.toLongOrNull()?.takeIf { it > 0 }
                 val plan =
                     latestData.accountTypes.pardna(accountId)?.plan()?.takeIf {
                         runCatching { PardnaMath.validate(it) }.isSuccess
@@ -319,9 +381,10 @@ private fun MainPages(
                 payCommitId = null
                 cashOut = false
                 txKind = "TRANSFER"
+                txDestination = payoutTo
                 quickDraftValues =
                     QuickAddDraft(
-                            Money.input(PardnaMath.drawMinor(plan)),
+                            Money.input(payoutMinor ?: PardnaMath.drawMinor(plan)),
                             "Pardna hand",
                             "Pardna",
                             "SAVINGS",
@@ -513,7 +576,7 @@ private fun MainPages(
                     key(scope, destination) {
                         when (destination) {
                             "Home" ->
-                                if (scopeKind != null && !accountFamily(scopeKind).isEveryday())
+                                if (scopeKind != null && hasAccountHome(scopeKind))
                                     AccountHome(data, view, model.repo.today, ::openPage)
                                 else DashboardPage(view, model.repo.today, scope, ::openPage)
                             "Activity" ->
@@ -816,6 +879,14 @@ private fun MainPages(
             form = null
             openPage(route)
         }
+    if (form == "addCash")
+        AddCashSheet(close = { form = null }) { route ->
+            form = null
+            openPage(route)
+        }
+    form?.takeIf { it.startsWith("cashStatement:") }?.let { route ->
+        AccountStatementSheet(model, data, route.substringAfter(':')) { form = null }
+    }
     MainForms(model, data, scope, busy, form) {
         if (it == "planIncome" || it == "planRecurring") {
             planTab = if (it == "planIncome") "Income" else "Recurring"

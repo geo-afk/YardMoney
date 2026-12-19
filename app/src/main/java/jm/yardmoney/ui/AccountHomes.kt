@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -80,6 +82,7 @@ internal fun AccountHome(
         }
         when (family) {
             AccountFamily.SAVINGS -> {
+                LinkedSavingsCard(all, row, today, open)
                 SavingsShare(all, today, open)
                 AccountGoals(all, view, account.id, today, open)
             }
@@ -96,6 +99,7 @@ internal fun AccountHome(
                 AccountTypeDetail(view, row, today, open)
             }
             AccountFamily.PARDNA -> {
+                PardnaPayoutCard(all, row, today, open)
                 PardnaRounds(all, row, today)
                 AccountTypeDetail(view, row, today, open)
             }
@@ -338,14 +342,14 @@ internal fun accountActions(
         AccountFamily.SAVINGS ->
             listOf(
                 AccountAction("Put money in", Icons.Default.Savings, "record:DEPOSIT"),
-                AccountAction("Take out", Icons.Default.SwapHoriz, "record:TRANSFER"),
+                AccountAction("Take out", Icons.Default.NorthEast, "record:TRANSFER"),
                 AccountAction("New goal", Icons.Default.Flag, "goal"),
                 statement,
             )
         AccountFamily.EMERGENCY ->
             listOf(
                 AccountAction("Top up", Icons.Default.Savings, "record:DEPOSIT"),
-                AccountAction("I used some", Icons.Default.SwapHoriz, "record:TRANSFER"),
+                AccountAction("I used some", Icons.Default.NorthEast, "record:TRANSFER"),
                 AccountAction("Target", Icons.Default.TrackChanges, "editAccount:$id"),
                 statement,
             )
@@ -354,18 +358,18 @@ internal fun accountActions(
                 AccountAction("Pay card", Icons.Default.CreditScore, "payLiability:$id").takeIf {
                     owedMinor(row.balanceMinor) > 0
                 },
-                AccountAction("Purchase", Icons.Default.Add, "record:EXPENSE"),
+                AccountAction("Purchase", Icons.Default.ShoppingCart, "record:EXPENSE"),
                 AccountAction("Receipt", Icons.AutoMirrored.Filled.ReceiptLong, "scan"),
                 statement,
-                AccountAction("Card terms", Icons.Default.Tune, "creditTerms:$id"),
+                AccountAction("Card terms", Icons.AutoMirrored.Filled.Article, "creditTerms:$id"),
             )
         AccountFamily.LOAN ->
             listOfNotNull(
                 AccountAction("Repayment", Icons.Default.Payments, "payLiability:$id").takeIf {
                     owedMinor(row.balanceMinor) > 0
                 },
-                AccountAction("Loan terms", Icons.Default.Tune, "loanTerms:$id"),
-                AccountAction("Payoff", Icons.Default.TrendingDown, "tab:Payoff"),
+                AccountAction("Loan terms", Icons.AutoMirrored.Filled.Article, "loanTerms:$id"),
+                AccountAction("Payoff", Icons.AutoMirrored.Filled.TrendingDown, "tab:Payoff"),
             )
         AccountFamily.PARDNA -> {
             val plan =
@@ -374,36 +378,57 @@ internal fun accountActions(
                 }
             val drawsDue = plan?.let { PardnaMath.progress(it, today).drawsDue } ?: 0
             listOfNotNull(
-                AccountAction("Record throw", Icons.Default.Payments, nextPayment ?: "record:DEPOSIT"),
-                AccountAction("I drew my hand", Icons.Default.Groups, "pardnaDraw:$id").takeIf {
+                AccountAction("Record throw", Icons.Default.MoveToInbox, nextPayment ?: "record:DEPOSIT"),
+                AccountAction("I drew my hand", Icons.Default.Redeem, "pardnaDraw:$id").takeIf {
                     drawsDue > 0
                 },
-                AccountAction("Plan", Icons.Default.Tune, "pardnaPlan:$id"),
-                AccountAction("Hands", Icons.Default.CalendarMonth, "tab:Hands"),
+                AccountAction("Plan", Icons.AutoMirrored.Filled.Article, "pardnaPlan:$id"),
+                AccountAction("Hands", Icons.Default.Groups, "tab:Hands"),
             )
         }
         AccountFamily.INVESTMENT ->
             listOf(
-                AccountAction("Contribute", Icons.Default.Savings, "record:DEPOSIT"),
+                AccountAction("Contribute", Icons.Default.AddChart, "record:DEPOSIT"),
                 AccountAction("Add holding", Icons.Default.Add, "holding:$id"),
                 AccountAction("Holdings", Icons.Default.PieChart, "tab:Holdings"),
             )
         AccountFamily.BOND ->
             listOf(
-                AccountAction("Coupon in", Icons.Default.Payments, "record:INCOME"),
+                AccountAction("Coupon in", Icons.Default.SouthWest, "record:INCOME"),
                 AccountAction("Add bond", Icons.Default.Add, "holding:$id"),
                 AccountAction("Coupons", Icons.Default.CalendarMonth, "tab:Holdings"),
             )
         AccountFamily.INSURANCE ->
             listOf(
-                AccountAction("Pay premium", Icons.Default.Payments, nextPayment ?: "record:EXPENSE"),
+                AccountAction("Pay premium", Icons.Default.VerifiedUser, nextPayment ?: "record:EXPENSE"),
                 AccountAction("Add policy", Icons.Default.Add, "policy:$id"),
                 AccountAction("Policies", Icons.Default.Shield, "tab:Policies"),
             )
-        AccountFamily.EVERYDAY,
-        AccountFamily.CASH -> listOf(statement)
+        AccountFamily.CASH ->
+            listOf(
+                AccountAction("Purchase", Icons.Default.ShoppingCart, "record:EXPENSE"),
+                AccountAction("Pay a bill", Icons.Default.Receipt, payBillRoute(all, id)),
+                AccountAction("Add cash", Icons.Default.AddCard, "addCash"),
+                AccountAction("Cash out", Icons.Default.LocalAtm, "cashOut"),
+                AccountAction("Statement", Icons.Default.Description, "cashStatement:$id"),
+            )
+        AccountFamily.EVERYDAY -> listOf(statement)
     }
 }
+
+/**
+ * Paying a bill from [accountId]: the next one due from it, when there is one, otherwise a new
+ * expense filed under Bills.
+ */
+internal fun payBillRoute(data: FinanceSnapshot, accountId: String) =
+    data.ledger.commitments
+        .filter {
+            it.remainingMinor > 0 &&
+                it.commitment.kind == "BILL" &&
+                it.commitment.accountId == accountId
+        }
+        .minByOrNull { it.commitment.dueDate ?: "9999" }
+        ?.let { "pay:${it.commitment.id}" } ?: "record:EXPENSE:Bills"
 
 private fun averageMonthlySpend(data: FinanceSnapshot, today: LocalDate) =
     SavingsTargets.averageMonthlySpendMinor(
@@ -440,6 +465,124 @@ private fun SavingsShare(all: FinanceSnapshot, today: LocalDate, open: (String) 
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+        }
+    }
+}
+
+/**
+ * Saving all told: what this account holds plus the Savings share of this period's pay that is
+ * still sitting in each bank account that splits its pay, listed one by one.
+ */
+@Composable
+private fun LinkedSavingsCard(
+    all: FinanceSnapshot,
+    row: AccountBalance,
+    today: LocalDate,
+    open: (String) -> Unit,
+) {
+    val linked = remember(all, row, today) { linkedSavings(all, row, today) }
+    HomePanel {
+        HomeSectionTitle("Linked savings", Money.format(linked.totalMinor))
+        Text(
+            "This account and the Savings share of this pay period's income in each bank account " +
+                "that splits its pay.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LinkedLine(row.account.name, linked.balanceMinor, "In this account")
+        if (linked.rows.isEmpty())
+            Text(
+                "No bank account splits its pay into Needs, Wants and Savings yet. Switch it on in " +
+                    "the account's settings to link its savings share here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        linked.rows.forEach { bank ->
+            LinkedLine(
+                bank.account.account.name,
+                bank.waitingMinor,
+                "${Money.format(bank.shareMinor)} share · ${Money.format(bank.movedMinor)} moved",
+            )
+        }
+        val waiting = Money.sum(linked.rows.map { it.waitingMinor })
+        if (waiting > 0)
+            TextButton(
+                onClick = { open("saveToSavings:$waiting") },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Move ${Money.format(waiting)} here")
+            }
+    }
+}
+
+@Composable
+private fun LinkedLine(label: String, amount: Long, note: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            Money.format(amount),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
+ * When a hand has come round, or the pardna has finished with money still in it, ask where the
+ * payout goes: cash first, then any other account. Choosing one starts the transfer.
+ */
+@Composable
+private fun PardnaPayoutCard(
+    all: FinanceSnapshot,
+    row: AccountBalance,
+    today: LocalDate,
+    open: (String) -> Unit,
+) {
+    val payout = remember(all, row, today) { pardnaPayout(all, row, today) } ?: return
+    val destinations = remember(all, row) { payoutDestinations(all, row.account.id) }
+    var chosen by remember(destinations) {
+        mutableStateOf(destinations.firstOrNull()?.account?.id.orEmpty())
+    }
+    HomePanel {
+        HomeSectionTitle(
+            if (payout.finished && payout.handsWaiting == 0) "Your pardna has finished"
+            else "Your hand is ready",
+            Money.format(payout.amountMinor),
+        )
+        Text(
+            "Move ${Money.format(payout.amountMinor)} to your cash or another account?",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (destinations.isEmpty())
+            Text(
+                "Add a cash or bank account to move it into.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        else {
+            DropdownField(
+                "Move it to",
+                chosen,
+                destinations.associate {
+                    it.account.id to "${it.account.name} · ${accountKindLabel(it.account.kind)}"
+                },
+            ) {
+                chosen = it
+            }
+            Button(
+                onClick = { open("pardnaDraw:${row.account.id}:$chosen:${payout.amountMinor}") },
+                enabled = chosen.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Move the payout")
+            }
         }
     }
 }

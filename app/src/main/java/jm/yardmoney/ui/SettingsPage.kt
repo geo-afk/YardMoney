@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import jm.yardmoney.AppModel
+import jm.yardmoney.Prefs
+import jm.yardmoney.appearancePrefs
 import jm.yardmoney.core.Money
 import jm.yardmoney.data.FinanceSnapshot
 import jm.yardmoney.data.Profile
@@ -67,7 +69,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
                     MoreShortcut(
                         "Scan a receipt",
                         "Camera or image",
-                        Icons.Default.DocumentScanner,
+                        Icons.AutoMirrored.Filled.ReceiptLong,
                         "scan",
                     )
                 )
@@ -149,6 +151,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
             { toggle("Navigation") },
         ) {
             NavigationPreferences()
+            CashRecurringSetting()
             FilledTonalButton(
                 onClick = { open("quickAdd") },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -184,7 +187,7 @@ internal fun SettingsPage(model: AppModel, data: FinanceSnapshot, open: (String)
         SettingsGroup(
             "Security & privacy",
             "App lock and on-device protection",
-            Icons.Default.Shield,
+            Icons.Default.Lock,
             expanded == "Security & privacy",
             { toggle("Security & privacy") },
         ) {
@@ -358,6 +361,25 @@ private fun IncomeAccountChoice(model: AppModel, data: FinanceSnapshot, profile:
     Text(
         if (chosen.isEmpty()) "Choose the account your pay lands in. New income starts there."
         else "New income starts in this account. You can still pick another when you record it.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** A cash account's Plan shows only Overview unless this is on. */
+@Composable
+private fun CashRecurringSetting() {
+    val context = LocalContext.current
+    var shown by remember {
+        mutableStateOf(context.appearancePrefs().getBoolean(Prefs.CASH_RECURRING, false))
+    }
+    Tick("Show Recurring on cash accounts", shown) { value ->
+        shown = value
+        context.appearancePrefs().edit().putBoolean(Prefs.CASH_RECURRING, value).apply()
+    }
+    Text(
+        "Off, a cash account's Plan shows only its Overview. Turn this on to plan regular cash " +
+            "payments there too.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
